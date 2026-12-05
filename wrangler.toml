@@ -1,0 +1,23 @@
+name = "seating-finder"
+main = "src/entry.py"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["python_workers"]
+
+# Static frontend. Only /api/* runs the Worker; everything else is served
+# straight from the edge cache.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "seating-finder"
+database_id = "05f6e67a-2f77-4445-b7e0-13135fed578e"
+migrations_dir = "migrations"
+
+# Optional: lets the QR URL omit ?e= for a single-wedding deployment.
+# [vars]
+# DEFAULT_EVENT = "smith-jones-2027"
+
+# Secret (not a var):  npx wrangler secret put ADMIN_TOKEN

@@ -1,0 +1,12 @@
+node_modules/
+.wrangler/
+.dev.vars
+__pycache__/
+.pytest_cache/
+.venv/
+# real guest lists and secrets never go in git
+*.csv
+!guests.sample.csv
+admin-token.txt
+qr.svg
+qr.png

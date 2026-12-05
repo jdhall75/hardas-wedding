@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Seating Admin</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/vendor/qrcode.js"></script>
+  <style>
+    h1 { font-family: var(--script); font-size: 3rem; font-weight: normal; }
+    form { display: grid; gap: 1rem; }
+    form label { display: block; margin-bottom: .35rem; text-align: left; }
+    form input { text-align: left; }
+    .row { display: flex; gap: .6rem; flex-wrap: wrap; }
+    button { font: inherit; font-size: 1rem; padding: .75rem 1rem; border: 1px solid var(--forest);
+             background: var(--forest); color: var(--cream); cursor: pointer; flex: 1; }
+    button.ghost { background: transparent; color: var(--forest); }
+    button:disabled { opacity: .5; }
+    #out { margin-top: 1.5rem; padding: 1.25rem; background: var(--card); border: 1px solid var(--line); }
+    #out pre { white-space: pre-wrap; margin: 0; font: inherit; }
+    .ok { color: var(--forest); } .err { color: #8a2c2c; }
+    #qr { text-align: center; margin-top: 1rem; }
+    #qr svg { width: 220px; height: 220px; background: #fff; }
+    #link { word-break: break-all; font-size: .95rem; }
+    a { color: var(--forest); }
+  </style>
+</head>
+<body>
+  <main>
+    <header><p class="caps">Admin</p><h1>Guest list</h1></header>
+    <form id="f">
+      <div><label class="caps" for="event">Event code</label>
+        <input id="event" required pattern="[a-z0-9][a-z0-9\-]{0,63}" placeholder="deanna-rohan"></div>
+      <div><label class="caps" for="token">Admin token</label>
+        <input id="token" type="password" required autocomplete="current-password"></div>
+      <div><label class="caps" for="file">CSV file (name, table[, seat][, party])</label>
+        <input id="file" type="file" accept=".csv,text/csv"></div>
+      <button id="go" type="submit">Upload &amp; replace list</button>
+      <div class="row">
+        <button id="show" type="button" class="ghost">Show QR link</button>
+        <button id="rotate" type="button" class="ghost">New guest token</button>
+      </div>
+    </form>
+
+    <div id="out" hidden>
+      <pre id="msg"></pre>
+      <div id="linkbox" hidden>
+        <p class="caps" style="margin:1rem 0 .3rem">Guest link (put this in the QR)</p>
+        <a id="link" target="_blank"></a>
+        <div id="qr"></div>
+        <div class="row" style="margin-top:.75rem">
+          <button id="copy" type="button" class="ghost">Copy link</button>
+          <button id="dl" type="button" class="ghost">Download QR (SVG)</button>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id);
+    try { $("event").value = localStorage.getItem("seating.event") ?? ""; } catch {}
+
+    const ev = () => $("event").value.trim().toLowerCase();
+    const auth = () => ({ authorization: `Bearer ${$("token").value}` });
+    const busy = (on) => ["go", "show", "rotate"].forEach((id) => ($(id).disabled = on));
+
+    function show(ok, text, url) {
+      $("out").hidden = false;
+      $("msg").className = ok ? "ok" : "err";
+      $("msg").textContent = text;
+      $("linkbox").hidden = !url;
+      if (!url) return;
+      $("link").href = url; $("link").textContent = url;
+      const qr = qrcode(0, "Q");          // auto version, Q error correction
+      qr.addData(url); qr.make();
+      $("qr").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
+    }
+
+    async function call(method, path, body) {
+      if (!$("event").reportValidity() || !$("token").reportValidity()) return;
+      try { localStorage.setItem("seating.event", ev()); } catch {}
+      busy(true);
+      try {
+        const res = await fetch(`/api/admin/${path}?e=${encodeURIComponent(ev())}`, {
+          method, headers: { ...auth(), ...(body ? { "content-type": "text/csv" } : {}) }, body,
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          show(false, (j.error ?? `HTTP ${res.status}`) + (j.details ? "\n\n" + j.details.join("\n") : ""));
+          return null;
+        }
+        return j;
+      } catch (err) { show(false, String(err)); return null; }
+      finally { busy(false); }
+    }
+
+    $("f").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const file = $("file").files[0];
+      if (!file) return show(false, "Choose a CSV file first.");
+      const j = await call("POST", "upload", await file.text());
+      if (j) show(true, `Loaded ${j.count} guests across ${j.tables} tables.`, j.guest_url);
+    });
+
+    $("show").addEventListener("click", async () => {
+      const j = await call("GET", "stats");
+      if (j) show(true, `${j.count} guests across ${j.tables} tables.` +
+                        (j.guest_url ? "" : "\nNo guest link yet. Upload a list first."), j.guest_url);
+    });
+
+    $("rotate").addEventListener("click", async () => {
+      if (!confirm("Issue a new guest token? Any QR codes already printed will stop working.")) return;
+      const j = await call("POST", "rotate-token");
+      if (j) show(true, "New token issued. Reprint the QR code.", j.guest_url);
+    });
+
+    $("copy").addEventListener("click", () => navigator.clipboard?.writeText($("link").href));
+
+    $("dl").addEventListener("click", () => {
+      const svg = $("qr").innerHTML;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+      a.download = `seating-qr-${ev()}.svg`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f1e7">
+  <title>Deanna &amp; Rohan · Find Your Seat</title>
+  <link rel="preload" href="/fonts/pinyon-script-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/cormorant-garamond-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <!-- decorative botanicals (original line art, forest green) -->
+  <img class="bot palm-tr" src="/fan-palm.svg" alt="" aria-hidden="true">
+  <img class="bot vine-l" src="/vine.svg" alt="" aria-hidden="true">
+  <img class="bot palm-br" src="/fan-palm.svg" alt="" aria-hidden="true">
+
+  <main>
+    <!-- ✏️ Couple's names live here -->
+    <header>
+      <p class="script welcome">Welcome</p>
+      <p class="caps">to the wedding of</p>
+      <h1>
+        <span class="script name">Deanna</span>
+        <span class="caps and">and</span>
+        <span class="script name">Rohan</span>
+      </h1>
+      <img class="sprig" src="/sprig.svg" alt="" aria-hidden="true">
+    </header>
+
+    <div class="combo">
+      <label for="name-input" class="caps">Find your seat</label>
+      <input id="name-input" type="text"
+             role="combobox" aria-autocomplete="list"
+             aria-expanded="false" aria-controls="suggestions"
+             autocomplete="off" autocapitalize="words" spellcheck="false"
+             enterkeyhint="search" placeholder="Start typing your name">
+      <ul id="suggestions" role="listbox" hidden></ul>
+    </div>
+
+    <section id="result" aria-live="polite" tabindex="-1" hidden>
+      <p class="guest-name"></p>
+      <p class="caps label">you are seated at</p>
+      <p class="table-name"></p>
+      <p class="seat"></p>
+      <img class="sprig" src="/sprig.svg" alt="" aria-hidden="true">
+      <p class="tablemates"></p>
+      <button type="button" id="reset">Not you? Search again</button>
+    </section>
+
+    <p id="help" class="help" hidden>
+      We can't find that name. Please see the host table, and we'll take care of you.
+    </p>
+  </main>
+</body>
+</html>
