@@ -1,0 +1,158 @@
+/** Pure helpers for the seating finder Worker (no runtime bindings; unit-tested). */
+
+export const MIN_QUERY_LEN = 2;
+export const MAX_SUGGESTIONS = 8;
+export const MAX_QUERY_TOKENS = 4;
+export const MAX_UPLOAD_BYTES = 1_000_000;
+export const TOKEN_LEN = 20; // ~103 bits from [a-z0-9]: not guessable
+export const TOKEN_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+export const EVENT_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const GUEST_PATH_RE = /^\/api\/guest\/(\d+)$/;
+
+/**
+ * Fold a name into its searchable form.
+ *   "  Mary-Kate  O'Brien " -> "mary kate obrien"
+ *   "José Núñez"            -> "jose nunez"
+ * Only letters, digits and single spaces survive, so the result is also safe
+ * inside a LIKE pattern (no % or _).
+ */
+export function normalizeName(raw) {
+  return String(raw ?? "")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")          // strip accents
+    .toLowerCase()
+    .replace(/[-_/]/g, " ")          // word separators -> space
+    .replace(/[^\p{L}\p{N}\s]/gu, "") // drop apostrophes, periods, %, etc.
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Validate an event slug; null if invalid. */
+export function normalizeEvent(raw) {
+  if (!raw) return null;
+  const slug = String(raw).trim().toLowerCase();
+  return EVENT_RE.test(slug) ? slug : null;
+}
+
+/** Minimal RFC 4180 CSV parser: quoted fields, "" escapes, CRLF/LF, embedded newlines. */
+export function parseCsv(text) {
+  const rows = [];
+  let row = [], field = "", inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += c;
+    } else if (c === '"') inQuotes = true;
+    else if (c === ",") { row.push(field); field = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(field); rows.push(row); row = []; field = "";
+    } else field += c;
+  }
+  if (field !== "" || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+/**
+ * Parse an uploaded guest CSV into rows plus human-readable errors.
+ * Header (case-insensitive): name, table[, seat][, party]
+ * Also accepts "first name" + "last name" in place of "name".
+ * @returns {{rows: Array<{displayName,searchKey,tableName,seat,party}>, errors: string[]}}
+ */
+export function parseGuestCsv(text) {
+  const all = parseCsv(String(text).replace(/^﻿/, "")); // strip Excel BOM
+  if (!all.length || all[0].every((h) => !h.trim())) {
+    return { rows: [], errors: ["file is empty or has no header row"] };
+  }
+
+  const header = all[0].map((h) => h.trim().toLowerCase());
+  const col = (name) => header.indexOf(name);
+  const splitNames = col("name") < 0 && col("first name") >= 0 && col("last name") >= 0;
+  const missing = ["name", "table"].filter((c) => !(col(c) >= 0 || (c === "name" && splitNames)));
+  if (missing.length) {
+    return { rows: [], errors: [`missing column(s): ${missing.join(", ")} (found: ${header.join(", ")})`] };
+  }
+
+  const rows = [], errors = [], seen = new Map();
+  all.slice(1).forEach((rec, idx) => {
+    const lineNo = idx + 2;
+    const get = (name) => (col(name) >= 0 ? (rec[col(name)] ?? "").trim() : "");
+
+    const name = splitNames
+      ? [get("first name"), get("last name")].filter(Boolean).join(" ")
+      : get("name");
+    const table = get("table");
+
+    if (!name && !table) return; // blank line
+    if (!name) return errors.push(`line ${lineNo}: missing name`);
+    if (!table) return errors.push(`line ${lineNo}: missing table for '${name}'`);
+
+    const key = normalizeName(name);
+    if (!key) return errors.push(`line ${lineNo}: name '${name}' has no searchable characters`);
+    if (seen.has(key)) {
+      return errors.push(
+        `line ${lineNo}: duplicate name '${name}' (first seen on line ${seen.get(key)}); ` +
+        "add a middle initial or suffix to tell them apart");
+    }
+    seen.set(key, lineNo);
+
+    rows.push({
+      displayName: name.split(/\s+/).join(" "),
+      searchKey: key,
+      tableName: table,
+      seat: get("seat"),
+      party: get("party"),
+    });
+  });
+
+  if (!rows.length && !errors.length) errors.push("no guest rows found");
+  return { rows, errors };
+}
+
+/**
+ * Query where every typed word prefix-matches some word of the name, any order:
+ * "jo sm" matches "John Smith". ?1 is the event.
+ */
+export function buildSearchSql(tokens) {
+  const clauses = [], params = [];
+  for (const tok of tokens) {
+    const a = params.length + 2;
+    clauses.push(`(search_key LIKE ?${a} OR search_key LIKE ?${a + 1})`);
+    params.push(`${tok}%`, `% ${tok}%`);
+  }
+  const sql =
+    "SELECT id, display_name, table_name FROM guests " +
+    `WHERE event = ?1 AND ${clauses.join(" AND ")} ` +
+    "ORDER BY (search_key LIKE ?2) DESC, display_name " + // names *starting* with first word rank first
+    `LIMIT ${MAX_SUGGESTIONS}`;
+  return { sql, params };
+}
+
+/** Random lowercase-alphanumeric token, unbiased (rejection sampling). */
+export function newGuestToken() {
+  const out = [];
+  const buf = new Uint8Array(64);
+  while (out.length < TOKEN_LEN) {
+    crypto.getRandomValues(buf);
+    for (const b of buf) {
+      if (b < 252 && out.length < TOKEN_LEN) out.push(TOKEN_ALPHABET[b % 36]); // 252 = 7*36
+    }
+  }
+  return out.join("");
+}
+
+/** Constant-time string compare. */
+export function safeEqual(a, b) {
+  const enc = new TextEncoder();
+  const x = enc.encode(String(a)), y = enc.encode(String(b));
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
+export const guestUrl = (origin, event, token) => `${origin}/?e=${event}&token=${token}`;
+

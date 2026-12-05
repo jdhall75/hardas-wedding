@@ -1,7 +1,7 @@
 # Wedding Seating Finder
 
 Guests scan a QR code, type their name and get their table. Runs as one
-Cloudflare Python Worker with D1 and static assets.
+Cloudflare Worker (JavaScript) with D1 and static assets.
 
 ```
 QR → https://seats.example.com/?e=<event>
@@ -14,18 +14,35 @@ QR → https://seats.example.com/?e=<event>
                     └─ D1: guests(event, display_name, search_key, table_name, seat, party)
 ```
 
-## Setup
+## Deploy (GitHub → Workers Builds)
+
+The D1 database `seating-finder` already exists and is migrated; its ID is in
+`wrangler.toml`.
+
+1. Cloudflare dashboard → Workers & Pages → Create → **Import a repository** →
+   pick this repo. Keep the default deploy command (`npx wrangler deploy`).
+2. After the first build: Worker → Settings → Variables and Secrets → add
+   `ADMIN_TOKEN` as a **Secret** (`openssl rand -hex 32`).
+3. Open `https://<worker-url>/admin.html`, upload your CSV, download the QR.
+
+Every push to `main` redeploys. If you add a migration, run
+`npm run db:migrate:remote` once.
+
+## Local dev and tests
 
 ```bash
-npx wrangler d1 create seating-finder          # paste database_id into wrangler.toml
-npx wrangler d1 migrations apply seating-finder --local
-npx wrangler secret put ADMIN_TOKEN
-npx wrangler dev                                # http://localhost:8787/?e=test
+npm install
+npm run db:migrate:local
+echo 'ADMIN_TOKEN=dev' > .dev.vars
+npm run dev                  # http://localhost:8787/admin.html
+npm test                     # unit tests + API tests against a real local wrangler dev
+```
 
-uv run scripts/upload_guests.py guests.sample.csv --event test
-npx wrangler deploy
-npx wrangler d1 migrations apply seating-finder --remote
-uv run scripts/make_qr.py "https://seats.example.com/?e=smith-jones-2027" -o qr.svg
+## Optional Python CLIs
+
+```bash
+ADMIN_TOKEN=... uv run scripts/upload_guests.py guests.csv --event deanna-rohan --url https://<worker-url>
+uv run scripts/make_qr.py "<guest link>" -o qr.svg
 ```
 
 ## Guest access token
