@@ -454,7 +454,12 @@ export default {
           case "POST /api/log": {
             // Phone-side errors (e.g. a photo that couldn't be saved), visible in the Worker's logs
             const text = (await request.text()).slice(0, 2000);
-            console.warn(JSON.stringify({ clientError: text, event, ua: request.headers.get("user-agent") }));
+            const ua = (request.headers.get("user-agent") || "").slice(0, 300);
+            console.warn(JSON.stringify({ clientError: text, event, ua }));
+            await db.batch([
+              db.prepare("INSERT INTO client_errors (event, at, message, ua) VALUES (?1, ?2, ?3, ?4)").bind(event, Date.now(), text, ua),
+              db.prepare("DELETE FROM client_errors WHERE event = ?1 AND id NOT IN (SELECT id FROM client_errors WHERE event = ?1 ORDER BY id DESC LIMIT 500)").bind(event),
+            ]).catch((err) => console.error("client_errors insert", err));
             return new Response(null, { status: 204 });
           }
           case "GET /api/gallery":

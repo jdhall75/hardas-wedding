@@ -48,22 +48,43 @@ const Photos = (() => {
   const bus = new EventTarget();
   const emit = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));
 
+  // iPhone Safari can fail to store Blobs in IndexedDB ("Error preparing Blob/File data
+  // to be stored in object store"). Plain bytes (ArrayBuffer) store reliably, so photos
+  // are saved as bytes and turned back into Blobs when read. Older rows with Blobs still work.
+  const JPEG = { type: "image/jpeg" };
+  async function toBytes(row) {
+    const out = { ...row };
+    if (row.blob instanceof Blob) { out.bytes = await row.blob.arrayBuffer(); delete out.blob; }
+    if (row.thumb instanceof Blob) { out.thumbBytes = await row.thumb.arrayBuffer(); delete out.thumb; }
+    return out;
+  }
+  function fromBytes(row) {
+    if (!row) return row;
+    const out = { ...row };
+    if (row.bytes) { out.blob = new Blob([row.bytes], JPEG); delete out.bytes; }
+    if (row.thumbBytes) { out.thumb = new Blob([row.thumbBytes], JPEG); delete out.thumbBytes; }
+    return out;
+  }
+
   // ---- gallery (event-camera photos on this phone) -------------------------------
   /** Save a photo taken with the event camera. Returns its id. */
   async function galleryAdd({ blob, thumb, takenAt, camera, filter }) {
     askPersistentStorage();
-    const id = await done((await os("gallery", "readwrite")).add({
-      event: EVENT, blob, thumb, takenAt, camera, filter: filter || "none", sentAt: null,
-    }));
+    const row = await toBytes({ event: EVENT, blob, thumb, takenAt, camera, filter: filter || "none", sentAt: null });
+    const id = await done((await os("gallery", "readwrite")).add(row));
     emit("change");
     return id;
   }
   /** This event's photos, newest first (without the full-size blob, for a fast grid). */
   async function galleryList() {
     const rows = await done((await os("gallery")).index("event").getAll(EVENT));
-    return rows.map(({ blob, ...rest }) => ({ ...rest, bytes: blob?.size ?? 0 })).sort((a, b) => b.takenAt - a.takenAt);
+    return rows.map((r) => {
+      const size = r.bytes?.byteLength ?? r.blob?.size ?? 0;
+      const { blob, bytes, ...rest } = fromBytes({ ...r, blob: undefined, bytes: undefined });
+      return { ...rest, bytes: size };
+    }).sort((a, b) => b.takenAt - a.takenAt);
   }
-  async function galleryGet(id) { return done((await os("gallery")).get(id)); }
+  async function galleryGet(id) { return fromBytes(await done((await os("gallery")).get(id))); }
   async function galleryDelete(ids) {
     const s = await os("gallery", "readwrite");
     await Promise.all(ids.map((id) => done(s.delete(id))));
@@ -112,12 +133,14 @@ const Photos = (() => {
       await done((await os("queue", "readwrite")).add({ event: EVENT, galleryId: id, takenAt: row.takenAt, camera: row.camera, priv }));
     }
     for (const item of library) {
-      await done((await os("queue", "readwrite")).add({ event: EVENT, blob: item.blob, hash: item.hash, takenAt: item.takenAt, camera: "library", ref: item.ref, priv }));
+      // bytes first: an await between opening the store and add() would close the transaction
+      const row = await toBytes({ event: EVENT, blob: item.blob, hash: item.hash, takenAt: item.takenAt, camera: "library", ref: item.ref, priv });
+      await done((await os("queue", "readwrite")).add(row));
     }
     emit("change");
     pump();
   }
-  async function queueAll() { return done((await os("queue")).getAll()); }
+  async function queueAll() { return (await done((await os("queue")).getAll())).map(fromBytes); }
   async function queuedGalleryIds() { return new Set((await queueAll()).map((i) => i.galleryId).filter(Boolean)); }
   async function queueDelete(id) { await done((await os("queue", "readwrite")).delete(id)); }
 
