@@ -4,7 +4,7 @@
 // Cloudflare serves /x.html as a redirect to /x. A browser refuses to load a
 // page from a cached *redirected* response, so this worker caches only the
 // clean URLs and never hands a redirect back to a navigation.
-const VERSION = "v29";
+const VERSION = "v30";
 const SHELL = `shell-${VERSION}`;
 const ASSETS = [
   "/camera", "/camera.css", "/camera.js", "/overlays.js", "/art/toast-glasses.webp", "/encoder.js", "/photos.js",
@@ -14,7 +14,7 @@ const ASSETS = [
   "/art/bloom/top-left-800.webp", "/art/bloom/bottom-right-800.webp",
   "/fonts/pinyon-script-latin-400-normal.woff2",
   "/fonts/cormorant-garamond-latin-400-normal.woff2",
-  "/icons/icon-192.png", "/icons/icon-512.png",
+  "/icons/icon-192.png", "/icons/icon-512.png", "/icons/favicon-64.png",
 ];
 
 /** Copy a response so it no longer carries the redirected flag. */
