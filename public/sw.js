@@ -11,6 +11,7 @@ const ASSETS = [
   "/share", "/share.js", "/exif.js", "/gallery.js", "/name-combo.js", "/name-combo.css", "/share.css", "/nav.css",
   "/", "/styles.css", "/app.js", "/kiosk.js", "/slideshow.js", "/slideshow.css",
   "/gallery", "/guest-gallery.js", "/sw-update.js",
+  "/art/bloom/top-left-800.webp", "/art/bloom/bottom-right-800.webp",
   "/fonts/pinyon-script-latin-400-normal.woff2",
   "/fonts/cormorant-garamond-latin-400-normal.woff2",
   "/icons/icon-192.png", "/icons/icon-512.png",

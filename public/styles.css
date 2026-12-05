@@ -120,16 +120,13 @@ input:focus { outline: none; border-color: var(--forest); box-shadow: 0 0 0 3px 
   color: var(--sage); white-space: nowrap; padding-left: 1rem;
 }
 
-/* ---- result card -------------------------------------------------------- */
+/* ---- result card (box 2) ---------------------------------------------- */
 #result {
   text-align: center;
-  padding: 2.25rem 1.25rem 1.75rem;
-  background: rgba(251, 248, 241, .94);
-  border: 1px solid var(--line);
-  outline: 1px solid var(--line); outline-offset: -8px;   /* double-rule frame */
+  margin-top: 1.25rem;
   animation: rise .45s ease-out;
 }
-#result:focus { outline: 1px solid var(--line); }
+#result:focus { outline: none; }
 #result p { margin: 0; }
 .guest-name { font-size: 1.45rem; margin-bottom: 1.1rem !important; }
 .label { margin-bottom: .25rem !important; }
@@ -188,3 +185,58 @@ body.kiosk .photo-links, body.kiosk a { display: none !important; }
 /* Party name under the guest's name (from the seating list's Party column) */
 #result .party { margin: 0 0 1.1rem; font-size: 1.1rem; font-style: italic; color: var(--forest-ink); }
 #result .guest-name:has(+ .party:not([hidden])) { margin-bottom: .15rem !important; }
+
+/* ---- watercolor layout (index): bouquets in two corners, translucent boxes ---- */
+/* Mirrors the printed welcome sign: midori3 bleeds off the top-left, midori7
+   (mirrored) off the bottom-right, so the page balances on the diagonal.
+   Portrait screens size the art by width, landscape screens by height. */
+.bloom {
+  position: fixed; z-index: 0;
+  pointer-events: none; user-select: none;
+  height: auto;
+}
+.bloom-tl { width: 74vw; max-width: 38rem; top: 0; left: 0; transform: translate(-16%, -8%); }
+.bloom-br { width: 80vw; max-width: 40rem; bottom: 0; right: 0; transform: translate(16%, 14%); }
+
+@media (orientation: landscape) {
+  .bloom-tl { width: auto; height: 78vh; max-width: none; transform: translate(-10%, -6%); }
+  .bloom-br { width: auto; height: 84vh; max-width: none; transform: translate(10%, 16%); }
+}
+/* short landscape phones: keep the corners, shrink the art */
+@media (orientation: landscape) and (max-height: 500px) {
+  .bloom-tl { height: 92vh; transform: translate(-30%, -30%); }
+  .bloom-br { height: 96vh; transform: translate(24%, 26%); }
+}
+
+body:has(.bloom) { background: var(--cream); }
+
+.panel {
+  position: relative;
+  padding: 2rem 1.5rem 1.75rem;
+  background: rgba(255, 253, 248, .66);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  border: 1px solid rgba(47, 74, 52, .16);
+  box-shadow: 0 18px 40px -28px rgba(31, 51, 36, .45);
+}
+/* thin inner rule, like a printed card */
+.panel::before {
+  content: ""; position: absolute; inset: 7px;
+  border: 1px solid rgba(47, 74, 52, .10);
+  pointer-events: none;
+}
+.panel > * { position: relative; }
+.panel-intro header { margin-bottom: 1.5rem; }
+.panel-intro .help { margin-bottom: 0; }
+
+main:has(.panel) { padding-top: max(2rem, 9vh); padding-bottom: max(3rem, 14vh); }
+
+.rule { width: 4rem; margin: 1rem auto .1rem; border: 0; border-top: 1px solid var(--sage); opacity: .7; }
+
+/* photo-only functions: the links sit just under the wording box */
+body[data-mode="photos"] .panel-intro { padding-bottom: 1.5rem; }
+
+/* venue TV / big monitor: scale the boxes up with the screen */
+@media (min-width: 1500px) and (orientation: landscape) {
+  :root { font-size: clamp(18px, 1.2vw, 30px); }
+  main { width: min(100%, 30rem); }
+}

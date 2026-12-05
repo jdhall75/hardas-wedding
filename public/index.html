@@ -17,50 +17,58 @@
   <script src="/sw-update.js" defer></script>
 </head>
 <body>
-  <!-- decorative botanicals (original line art, forest green) -->
-  <img class="bot palm-tr" src="/fan-palm.svg" alt="" aria-hidden="true">
-  <img class="bot vine-l" src="/vine.svg" alt="" aria-hidden="true">
-  <img class="bot palm-br" src="/fan-palm.svg" alt="" aria-hidden="true">
+  <!-- watercolor bouquets from the welcome sign (Sage Midori: midori3 top-left, midori7 mirrored bottom-right) -->
+  <img class="bloom bloom-tl" alt="" aria-hidden="true" decoding="async" fetchpriority="high"
+       src="/art/bloom/top-left-800.webp"
+       srcset="/art/bloom/top-left-800.webp 645w, /art/bloom/top-left-1400.webp 1129w"
+       sizes="(orientation: landscape) 52vh, 78vw">
+  <img class="bloom bloom-br" alt="" aria-hidden="true" decoding="async"
+       src="/art/bloom/bottom-right-800.webp"
+       srcset="/art/bloom/bottom-right-800.webp 664w, /art/bloom/bottom-right-1400.webp 1162w"
+       sizes="(orientation: landscape) 56vh, 82vw">
 
   <main>
-    <!-- ✏️ Couple's names live here -->
-    <header>
-      <p class="script welcome">Welcome</p>
-      <p class="caps">to the wedding of</p>
-      <h1>
-        <span class="script name">Deanna</span>
-        <span class="caps and">and</span>
-        <span class="script name">Rohan</span>
-      </h1>
-      <img class="sprig" src="/sprig.svg" alt="" aria-hidden="true">
-    </header>
+    <!-- Box 1: the wording and the search -->
+    <section class="panel panel-intro">
+      <!-- ✏️ Couple's names live here -->
+      <header>
+        <p class="script welcome">Welcome</p>
+        <p class="caps">to the wedding of</p>
+        <h1>
+          <span class="script name">Deanna</span>
+          <span class="caps and">and</span>
+          <span class="script name">Rohan</span>
+        </h1>
+      </header>
 
-    <p id="fn-now" class="fn-now" hidden></p>
+      <p id="fn-now" class="fn-now" hidden></p>
 
-    <div class="combo">
-      <label for="name-input" class="caps">Find your seat</label>
-      <input id="name-input" type="text"
-             role="combobox" aria-autocomplete="list"
-             aria-expanded="false" aria-controls="suggestions"
-             autocomplete="off" autocapitalize="words" spellcheck="false"
-             enterkeyhint="search" placeholder="Start typing your name">
-      <ul id="suggestions" role="listbox" hidden></ul>
-    </div>
+      <div class="combo">
+        <label for="name-input" class="caps">Find your seat</label>
+        <input id="name-input" type="text"
+               role="combobox" aria-autocomplete="list"
+               aria-expanded="false" aria-controls="suggestions"
+               autocomplete="off" autocapitalize="words" spellcheck="false"
+               enterkeyhint="search" placeholder="Start typing your name">
+        <ul id="suggestions" role="listbox" hidden></ul>
+      </div>
 
-    <section id="result" aria-live="polite" tabindex="-1" hidden>
+      <p id="help" class="help" hidden>
+        We can't find that name. Please see the host table, and we'll take care of you.
+      </p>
+    </section>
+
+    <!-- Box 2: the seating result -->
+    <section id="result" class="panel" aria-live="polite" tabindex="-1" hidden>
       <p class="guest-name"></p>
       <p class="party" hidden></p>
       <p class="caps label">you are seated at</p>
       <p class="table-name"></p>
       <p class="seat"></p>
-      <img class="sprig" src="/sprig.svg" alt="" aria-hidden="true">
+      <hr class="rule" aria-hidden="true">
       <p class="tablemates"></p>
       <button type="button" id="reset">Not you? Search again</button>
     </section>
-
-    <p id="help" class="help" hidden>
-      We can't find that name. Please see the host table, and we'll take care of you.
-    </p>
 
     <nav id="photo-links" class="photo-links" aria-label="Photos" hidden>
       <a id="camera-link" class="camera-link" href="/camera">
