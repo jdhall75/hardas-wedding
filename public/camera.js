@@ -16,13 +16,14 @@ const MAX_EDGE = 4032;          // long edge of saved photos (12 MP class)
 const JPEG_QUALITY = 0.9;
 
 const $ = (id) => document.getElementById(id);
-const video = $("viewfinder"), blinkEl = $("blink");
+const video = $("viewfinder"), blinkEl = $("blink"), frameEl = $("frame"), overlayEl = $("overlay");
 const shutter = $("shutter"), flipBtn = $("flip"), flashBtn = $("flash"), ringBtn = $("ring");
 const thumbImg = $("thumb-img"), badge = $("queue"), toastEl = $("toast");
 const sheet = $("sheet"), sheetText = $("sheet-text"), startBtn = $("start"), nameInput = $("uploader");
 
 let stream = null, track = null, imageCapture = null, photoCaps = null, trackCaps = {};
-let facing = safeGet("camera.facing") || "environment";
+let facing = "user";                       // always opens in selfie mode
+let filter = FILTERS.some((f) => f.id === safeGet("camera.filter")) ? safeGet("camera.filter") : "none";
 let flashOn = safeGet("camera.flash") === "1";
 let ringOn = safeGet("camera.ring") !== "0";
 let uploadedCount = Number(safeGet(`camera.uploaded.${EVENT}`) || 0);
@@ -161,25 +162,54 @@ async function snapFrame() {
   return c;
 }
 
-/** Frame -> JPEG blob (scaled, mirrored for selfies). Off-thread when possible. */
-function encodeFrame(frame, mirror) {
-  if (encoder && frame instanceof ImageBitmap) {
+/** Center crop of a fw×fh picture to `aspect` (w/h): the part the viewfinder shows. */
+function centerCrop(fw, fh, aspect) {
+  let sw = fw, sh = fw / aspect;
+  if (sh > fh) { sh = fh; sw = fh * aspect; }
+  return { sx: (fw - sw) / 2, sy: (fh - sh) / 2, sw, sh };
+}
+
+/** Filter overlay at photo resolution, as an ImageBitmap (cached: same size every shot). */
+let overlayCache = { key: "", bmp: null };
+async function overlayBitmap(id, w, h) {
+  if (id === "none") return null;
+  const key = `${id}:${w}x${h}`;
+  if (overlayCache.key === key) return overlayCache.bmp;
+  await overlayFontsReady;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  drawOverlay(c.getContext("2d"), id, w, h);
+  const bmp = canBitmap ? await createImageBitmap(c) : c;
+  overlayCache = { key, bmp };
+  return bmp;
+}
+
+/**
+ * Frame -> JPEG blob: cropped to what the viewfinder showed, mirrored for selfies,
+ * filter baked in. Encodes off-thread when possible.
+ */
+async function encodeFrame(frame, { mirror, aspect, filterId }) {
+  const crop = centerCrop(frame.width, frame.height, aspect);
+  const scale = Math.min(1, MAX_EDGE / Math.max(crop.sw, crop.sh));
+  const width = Math.round(crop.sw * scale), height = Math.round(crop.sh * scale);
+  const overlay = await overlayBitmap(filterId, width, height);
+  if (encoder && frame instanceof ImageBitmap && (!overlay || overlay instanceof ImageBitmap)) {
     const id = ++encId;
     return new Promise((res, rej) => {
       encWaiters.set(id, { res, rej });
-      encoder.postMessage({ id, bitmap: frame, mirror, maxEdge: MAX_EDGE, quality: JPEG_QUALITY }, [frame]);
+      encoder.postMessage({ id, bitmap: frame, mirror, crop, width, height, overlay, quality: JPEG_QUALITY }, [frame]);
     });
   }
   // Main-thread fallback (older Safari): still runs after the shutter has been released
-  const fw = frame.width, fh = frame.height;
-  const scale = Math.min(1, MAX_EDGE / Math.max(fw, fh));
-  const w = Math.round(fw * scale), h = Math.round(fh * scale);
   const canvas = document.createElement("canvas");
-  canvas.width = w; canvas.height = h;
+  canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (mirror) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(frame, 0, 0, w, h);
+  ctx.save();
+  if (mirror) { ctx.translate(width, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(frame, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, width, height);
+  ctx.restore();
   frame.close?.();
+  if (overlay) ctx.drawImage(overlay, 0, 0, width, height);
   return toJpeg(canvas);
 }
 
@@ -202,14 +232,13 @@ function toJpeg(canvas) {
     canvas.toBlob((b) => (b ? res(b) : rej(new Error("encode failed"))), "image/jpeg", JPEG_QUALITY));
 }
 
-async function ensureJpeg(blob) {
-  if (blob.type === "image/jpeg") return blob;
-  const bmp = await createImageBitmap(blob);
-  const scale = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height));
-  const c = document.createElement("canvas");
-  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
-  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-  return toJpeg(c);
+/** A finished photo from ImageCapture -> something encodeFrame can draw. */
+async function decodeBlob(blob) {
+  if (canBitmap) return createImageBitmap(blob);
+  const img = new Image();
+  img.src = URL.createObjectURL(blob);
+  await img.decode();
+  return img;
 }
 
 async function setTorch(on) {
@@ -252,6 +281,8 @@ async function takePhoto() {
   shutter.classList.add("pressed");
   const mirror = facing === "user";
   const cameraUsed = facing;
+  const filterId = filter;
+  const aspect = frameEl.clientWidth / frameEl.clientHeight || 3 / 4;   // what the viewfinder shows
   let shot;
   const plain = !(facing === "environment" && flashOn && canFlash()) && !(facing === "user" && ringOn);
   if (plain && track) shutterFeedback();    // before any await: feedback on the very next frame
@@ -277,9 +308,9 @@ async function takePhoto() {
   processing++; refreshBadge();
   await new Promise(requestAnimationFrame);   // let the released shutter paint first
   try {
-    if (shot.frame) thumbFromFrame(shot.frame, mirror);
-    const blob = shot.blob ? await ensureJpeg(shot.blob) : await encodeFrame(shot.frame, mirror);
-    if (shot.blob) showThumbBlob(blob);
+    const frame = shot.frame ?? (await decodeBlob(shot.blob));
+    thumbFromFrame(frame, mirror);
+    const blob = await encodeFrame(frame, { mirror, aspect, filterId });
     await queueAdd({ blob, takenAt, camera: cameraUsed });
   } catch (err) {
     console.warn(err);
@@ -287,14 +318,6 @@ async function takePhoto() {
   } finally {
     processing--; refreshBadge(); pump();
   }
-}
-
-let lastThumbUrl;
-function showThumbBlob(blob) {
-  if (lastThumbUrl) URL.revokeObjectURL(lastThumbUrl);
-  lastThumbUrl = URL.createObjectURL(blob);
-  thumbImg.src = lastThumbUrl;
-  thumbImg.hidden = false;
 }
 
 // ---- upload queue (IndexedDB) -------------------------------------------------
@@ -378,6 +401,58 @@ function scheduleRetry() {
 }
 addEventListener("online", () => { retryDelay = 2000; pump(); });
 
+// ---- filters: picker, swipe, live preview ------------------------------------
+const filtersEl = $("filters");
+for (const f of FILTERS) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip";
+  b.dataset.id = f.id;
+  b.setAttribute("role", "radio");
+  b.textContent = f.label;
+  b.addEventListener("click", () => setFilter(f.id));
+  filtersEl.append(b);
+}
+
+function setFilter(id) {
+  filter = id;
+  safeSet("camera.filter", id);
+  for (const b of filtersEl.children) b.setAttribute("aria-checked", String(b.dataset.id === id));
+  filtersEl.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+  drawPreview();
+}
+
+let previewQueued = false;
+function drawPreview() {
+  if (previewQueued) return;
+  previewQueued = true;
+  requestAnimationFrame(() => {
+    previewQueued = false;
+    const dpr = Math.min(devicePixelRatio || 1, 3);
+    const w = Math.round(frameEl.clientWidth * dpr), h = Math.round(frameEl.clientHeight * dpr);
+    if (!w || !h) return;
+    if (overlayEl.width !== w || overlayEl.height !== h) { overlayEl.width = w; overlayEl.height = h; }
+    drawOverlay(overlayEl.getContext("2d"), filter, w, h);
+  });
+}
+new ResizeObserver(drawPreview).observe(frameEl);
+overlayFontsReady.then(drawPreview);
+
+// Swipe left / right on the viewfinder to change filter, like the phone camera apps
+let swipe = null;
+frameEl.addEventListener("pointerdown", (e) => { swipe = { x: e.clientX, y: e.clientY }; });
+frameEl.addEventListener("pointerup", (e) => {
+  if (!swipe) return;
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) < 50 || Math.abs(dy) > Math.abs(dx)) return;
+  const i = FILTERS.findIndex((f) => f.id === filter);
+  const next = FILTERS[(i + (dx < 0 ? 1 : -1) + FILTERS.length) % FILTERS.length];
+  setFilter(next.id);
+  toast(next.label, 900);
+});
+setFilter(filter);
+
 // ---- controls -----------------------------------------------------------------
 shutter.addEventListener("click", takePhoto);
 addEventListener("keydown", (e) => {                     // volume keys aren't exposed; Space/Enter are
@@ -386,7 +461,6 @@ addEventListener("keydown", (e) => {                     // volume keys aren't e
 
 flipBtn.addEventListener("click", async () => {
   facing = facing === "user" ? "environment" : "user";
-  safeSet("camera.facing", facing);
   try { await startCamera(); } catch (err) { showError(err); }
 });
 

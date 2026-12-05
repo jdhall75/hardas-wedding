@@ -31,20 +31,25 @@ html, body {
   background: #000;
   transition: padding .25s ease, background-color .25s ease;
 }
+.frame {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+  transition: border-radius .25s ease;
+}
 video {
   width: 100%; height: 100%; object-fit: cover; display: block;
   background: #000;
-  transition: border-radius .25s ease;
 }
+/* filter preview: same box as the video, so it matches the saved (cropped) photo */
+.overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 video.mirror { transform: scaleX(-1); }
 
 /* Selfie ring light: the screen itself becomes a white light around the preview */
 body.ringlight .stage {
   background: #fff;
   padding: calc(var(--ring) + 50px + env(safe-area-inset-top)) var(--ring)
-           calc(var(--ring) + 150px + env(safe-area-inset-bottom));
+           calc(var(--ring) + 196px + env(safe-area-inset-bottom));
 }
-body.ringlight video { border-radius: 28px; }
+body.ringlight .frame { border-radius: 28px; }
 body.ringlight .top .brand { color: #222; text-shadow: none; }
 body.ringlight .top .icon-btn { background: rgba(0,0,0,.35); }
 
@@ -120,9 +125,25 @@ body.ringlight .shutter-inner { background: #222; }
 body.ringlight .thumb { border-color: #222; }
 body.ringlight .round { background: rgba(0,0,0,.35); }
 
+/* ---- filter chips ------------------------------------------------------ */
+.filters {
+  position: fixed; left: 0; right: 0; z-index: 2;
+  bottom: calc(env(safe-area-inset-bottom) + 136px);
+  display: flex; gap: 8px; justify-content: safe center; overflow-x: auto;
+  padding: 0 16px; scrollbar-width: none;
+}
+.filters::-webkit-scrollbar { display: none; }
+.chip {
+  flex: none; border: 0; border-radius: 17px; padding: 6px 14px; cursor: pointer;
+  font-family: "Cormorant Garamond", Georgia, serif; font-size: 16px; letter-spacing: .02em;
+  background: rgba(0,0,0,.4); color: #fff;
+}
+.chip[aria-checked="true"] { background: var(--cream); color: var(--forest); }
+body.ringlight .chip:not([aria-checked="true"]) { background: rgba(0,0,0,.55); }
+
 /* ---- toast + sheet ------------------------------------------------------- */
 .toast {
-  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 130px); z-index: 3;
+  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 182px); z-index: 3;
   transform: translateX(-50%); margin: 0; max-width: 86vw;
   padding: 9px 14px; border-radius: 18px; background: rgba(0,0,0,.72); color: #fff;
   font-size: 14px; text-align: center;
