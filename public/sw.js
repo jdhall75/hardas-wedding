@@ -4,7 +4,7 @@
 // Cloudflare serves /x.html as a redirect to /x. A browser refuses to load a
 // page from a cached *redirected* response, so this worker caches only the
 // clean URLs and never hands a redirect back to a navigation.
-const VERSION = "v32";
+const VERSION = "v33";
 const SHELL = `shell-${VERSION}`;
 const ASSETS = [
   "/camera", "/camera.css", "/camera.js", "/overlays.js", "/art/toast-glasses.webp", "/encoder.js", "/photos.js",
@@ -53,6 +53,10 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
+  // Admin console: always straight from the network, page and files alike. It isn't used
+  // offline, and a fresh page with yesterday's cached CSS shows the new parts unstyled.
+  const from = req.referrer ? new URL(req.referrer).pathname : "";
+  if (url.pathname.startsWith("/admin") || from.startsWith("/admin")) return;
 
   // Pages: network first (always the latest deploy); cache only when offline.
   // Redirects pass straight through to the browser, never via the cache.
