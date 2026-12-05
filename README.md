@@ -151,6 +151,48 @@ artwork. The names and date are drawn on top by `overlays.js` (`TOAST_ART` holds
 positions in the image's pixels; `WEDDING` holds the surname and date). To swap the art,
 run the script on the new image, then update the size and positions in `TOAST_ART`.
 
+## Multi-day schedule (functions)
+
+In the admin page, **Load schedule** and add each function (Mehndi, Sangeet, Wedding…)
+with a name, a start date and time (in the admin device's time zone) and a **seating**
+switch. Seated functions get an **Upload seating CSV** button; one without its own list
+uses the **main seating list** (the CSV at the top of the page).
+
+The guest home page follows the schedule. The *current* function is the last one to have
+started (or the first, before anything starts). If it has seating, guests see seat search
+for that function's list; if not, they see the camera, share and gallery links. With no
+functions at all, the page always shows seat search (the original behaviour).
+
+Photos belong to the function that was on when they were taken.
+
+## Guest gallery (`/gallery`)
+
+Every photo guests send shows up straight away, newest first, with tabs per function.
+No names or times are shown. Guests can save any photo to their phone. New photos appear
+at the top every 20 seconds or so.
+
+- **Just for Deanna & Rohan**: a switch on the share page. Those photos never appear in
+  the gallery (marked *Couple only* in admin).
+- **Hide**: in the admin photo panel, select photos (or open one) and press *Hide*.
+  Hidden photos disappear from the gallery and slideshow; *Show to guests* brings them back.
+- The gallery closes **30 days after the last function starts**. Admin keeps full access.
+
+## Slideshow
+
+`/slideshow?e=<event>&token=<token>` (the guest link with `/slideshow` in place of `/`) runs a
+full-screen crossfade of the gallery on any TV or laptop. New photos jump the queue.
+Kiosk tablets run the same slideshow by themselves: after a minute idle on a clean search
+screen, or the whole time during a function without seating. A tap returns to the search;
+five quick taps open the kiosk switch.
+
+## Photo credits
+
+The "Your name" field on the camera and share page suggests full names from every seating
+list (free text still works for plus-ones). The name is remembered on the phone, so the
+camera shows *Photos credited to …* instead of asking again. Finding your seat on the home
+page fills it in too (not on kiosk tablets). iPhone home-screen apps have their own
+storage, so the installed camera asks once more.
+
 ## Kiosk mode (tablet at the venue)
 
 Open the guest link on the tablet, then tap **Welcome** five times quickly (or press

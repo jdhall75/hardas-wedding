@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f1e7">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <title>Deanna &amp; Rohan · Everyone's photos</title>
+  <link rel="preload" href="/fonts/pinyon-script-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/cormorant-garamond-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/share.css">
+  <style>
+    main.gallery { width: min(100%, 60rem); padding-top: 1.5rem; padding-bottom: 4rem; }
+    .gallery .grid { grid-template-columns: repeat(auto-fill, minmax(min(31%, 10rem), 1fr)); gap: .35rem; }
+    .gallery .tile .view img { object-fit: cover; }
+    .fn-tabs { display: flex; gap: .5rem; overflow-x: auto; padding: .25rem .1rem .75rem; margin: 0 0 .5rem;
+               scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .fn-tabs::-webkit-scrollbar { display: none; }
+    .fn-tabs button { flex: none; font: inherit; font-size: 1.05rem; min-height: 44px; padding: .4rem 1rem; cursor: pointer;
+                      border: 1px solid var(--forest); background: transparent; color: var(--forest-ink); border-radius: 22px; }
+    .fn-tabs button[aria-pressed="true"] { background: var(--forest); color: var(--cream); }
+    .new-pill { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + .75rem); transform: translateX(-50%); z-index: 6;
+                font: inherit; font-size: 1.1rem; font-weight: 600; min-height: 48px; padding: .5rem 1.25rem; border-radius: 24px;
+                border: 0; background: var(--forest); color: var(--cream); box-shadow: 0 6px 18px -6px rgba(0,0,0,.45); cursor: pointer; }
+    .gallery .empty, .gallery .notice { text-align: center; }
+    .gallery .nav-links { margin-top: 2rem; }
+    main.gallery header .caps { font-size: 1rem; }
+    #more-sentinel { height: 1px; }
+  </style>
+  <script src="/photos.js" defer></script>
+  <script src="/gallery.js" defer></script>
+  <script src="/guest-gallery.js" defer></script>
+</head>
+<body>
+  <img class="bot palm-tr" src="/fan-palm.svg" alt="" aria-hidden="true">
+  <img class="bot vine-l" src="/vine.svg" alt="" aria-hidden="true">
+
+  <main class="gallery">
+    <header>
+      <h1 class="script share-title">Everyone's photos</h1>
+      <p class="caps">Deanna &amp; Rohan</p>
+      <img class="sprig" src="/sprig.svg" alt="" aria-hidden="true">
+    </header>
+
+    <p id="locked" class="notice" hidden>Please scan the QR code at the venue to see the photos.</p>
+    <p id="closed" class="notice" hidden>The guest gallery has closed. Thank you for sharing your photos with Deanna &amp; Rohan!</p>
+
+    <div id="app" hidden>
+      <nav id="fn-tabs" class="fn-tabs" aria-label="Show photos from" hidden></nav>
+      <ul id="grid" class="grid" aria-label="Photos"></ul>
+      <p id="empty" class="empty" hidden>No photos here yet. Take some with the event camera and send them in!</p>
+      <div id="more-sentinel"></div>
+      <p class="nav-links">
+        <a class="inline-link" data-link="camera" href="/camera">Event camera</a>
+        <span aria-hidden="true">·</span>
+        <a class="inline-link" data-link="share" href="/share">Share your photos</a>
+        <span aria-hidden="true">·</span>
+        <a class="inline-link" data-link="seat" href="/">Home</a>
+      </p>
+    </div>
+    <p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+  </main>
+  <button id="new-pill" class="new-pill" type="button" hidden></button>
+</body>
+</html>

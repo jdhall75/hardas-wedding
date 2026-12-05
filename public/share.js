@@ -199,7 +199,7 @@ sendBtn.addEventListener("click", async () => {
     g.paint(key);
   }
   announce(`Sending ${plural(galleryIds.length + library.length, "photo")} to Deanna and Rohan.`);
-  await Photos.send({ galleryIds, library });
+  await Photos.send({ galleryIds, library, justCouple: $("just-couple").checked });
   updateBar();
 });
 
@@ -284,6 +284,7 @@ async function refreshPending() {
   const name = $("uploader");
   name.value = Photos.uploader();
   name.addEventListener("input", () => Photos.setUploader(name.value));
+  NameCombo.attach(name, { event: Photos.EVENT, token: Photos.TOKEN, onPick: (v) => Photos.setUploader(v) });
   $("app").hidden = false;
   loadGallery().then(() => {
     const first = evGrid.querySelector(".tile");

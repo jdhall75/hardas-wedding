@@ -12,7 +12,9 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/share.css">
   <link rel="stylesheet" href="/nav.css">
+  <link rel="stylesheet" href="/name-combo.css">
   <script src="/photos.js" defer></script>
+  <script src="/name-combo.js" defer></script>
   <script src="/gallery.js" defer></script>
   <script src="/share.js" defer></script>
 </head>
@@ -38,6 +40,15 @@
 
     <div id="app" hidden>
       <p class="intro">Tick the photos you'd like to send. Nothing is sent until you press <strong>Send</strong>.</p>
+      <div class="gallery-note">
+        <p id="gallery-note-text">Photos you send also appear in the <a class="inline-link" data-link="gallery" href="/gallery">guest gallery</a>
+          for everyone at the wedding to enjoy. Your name isn't shown.</p>
+        <div class="switch-row">
+          <input id="just-couple" type="checkbox" role="switch" aria-describedby="just-couple-hint">
+          <label for="just-couple">Just for Deanna &amp; Rohan</label>
+        </div>
+        <p id="just-couple-hint" class="switch-hint">When this is on, photos you send now go only to the couple, not the guest gallery.</p>
+      </div>
 
       <!-- photos taken with the event camera, stored on this phone -->
       <section class="group" aria-labelledby="ev-h">
@@ -67,7 +78,7 @@
 
       <div class="name-field">
         <label for="uploader" class="caps">Your name <span class="opt">(optional)</span></label>
-        <input id="uploader" type="text" autocomplete="name" maxlength="40" placeholder="So they know who took them">
+        <input id="uploader" type="text" autocomplete="name" maxlength="40" placeholder="Start typing your full name">
       </div>
 
       <p id="pending" class="pending" hidden></p>

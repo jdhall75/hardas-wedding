@@ -10,7 +10,9 @@
   <link rel="preload" href="/fonts/pinyon-script-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/cormorant-garamond-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/slideshow.css">
   <script src="/app.js" defer></script>
+  <script src="/slideshow.js" defer></script>
   <script src="/kiosk.js" defer></script>
 </head>
 <body>
@@ -31,6 +33,8 @@
       </h1>
       <img class="sprig" src="/sprig.svg" alt="" aria-hidden="true">
     </header>
+
+    <p id="fn-now" class="fn-now" hidden></p>
 
     <div class="combo">
       <label for="name-input" class="caps">Find your seat</label>
@@ -64,6 +68,10 @@
       <a id="share-link" class="camera-link" href="/share">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L7 8m5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>
         <span>Share your photos with Deanna &amp; Rohan</span>
+      </a>
+      <a id="gallery-link" class="camera-link" href="/gallery" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5"/><rect x="13.5" y="3" width="7.5" height="7.5"/><rect x="3" y="13.5" width="7.5" height="7.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5"/></svg>
+        <span>See everyone's photos</span>
       </a>
     </nav>
   </main>

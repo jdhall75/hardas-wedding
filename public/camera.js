@@ -565,7 +565,8 @@ function showError(err) {
         ? "Camera access is off. Open Settings › Safari › Camera, choose Allow, then come back and tap below."
         : "Camera access is blocked. Tap the lock icon in the address bar, allow the camera, then tap below.")
     : "We couldn't open the camera. Tap below to try again.";
-  nameInput.parentElement && (nameInput.hidden = true);
+  nameInput.hidden = true;
+  $("credit").hidden = true;
   document.querySelector('label[for="uploader"]').hidden = true;
   startBtn.textContent = "Try again";
   showSheet();
@@ -577,6 +578,15 @@ function showSheet() {
   // Move focus into the dialog so screen readers read it and keyboards land on it
   requestAnimationFrame(() => (startBtn.hidden ? sheet.querySelector(".sheet-card") : startBtn).focus());
 }
+
+/** Name already saved on this phone: show it instead of asking again (with a way to change it). */
+function showCredit(saved) {
+  $("credit").hidden = !saved;
+  $("credit-name").textContent = nameInput.value;
+  nameInput.closest(".name-combo").hidden = saved;
+  document.querySelector('label[for="uploader"]').hidden = saved;
+}
+$("credit-change").addEventListener("click", () => { showCredit(false); nameInput.focus(); nameInput.select(); });
 
 async function begin() {
   safeSet("camera.uploader", nameInput.value.trim());
@@ -614,6 +624,8 @@ startBtn.addEventListener("click", begin);
     return;
   }
   nameInput.value = safeGet("camera.uploader") || "";
+  NameCombo.attach(nameInput, { event: EVENT, token: TOKEN });
+  showCredit(!!nameInput.value);
   $("ios-hint").hidden = !(isIOS && !isStandalone);
   if (safeGet("camera.started") && isStandalone) {
     // Installed app on a repeat launch: straight into the viewfinder

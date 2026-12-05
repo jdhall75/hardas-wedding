@@ -20,7 +20,7 @@ const Photos = (() => {
   if (EVENT) safeSet("seating.lastEvent", EVENT);
   if (params.get("token")) safeSet(TOKEN_KEY, params.get("token"));
   const q = `e=${encodeURIComponent(EVENT)}&token=${encodeURIComponent(TOKEN)}`;
-  const links = { camera: `/camera?${q}`, share: `/share?${q}`, seat: `/?${q}` };
+  const links = { camera: `/camera?${q}`, share: `/share?${q}`, seat: `/?${q}`, gallery: `/gallery?${q}` };
 
   const UPLOADER_KEY = "camera.uploader";
   const uploader = () => safeGet(UPLOADER_KEY) || "";
@@ -100,17 +100,19 @@ const Photos = (() => {
   }
 
   // ---- send queue ------------------------------------------------------------------
-  /** Queue event-camera photos (by gallery id) and/or library photos ({blob, hash, takenAt}). */
-  async function send({ galleryIds = [], library = [] }) {
+  /** Queue event-camera photos (by gallery id) and/or library photos ({blob, hash, takenAt}).
+   *  justCouple: kept out of the guest gallery. */
+  async function send({ galleryIds = [], library = [], justCouple = false }) {
+    const priv = justCouple ? 1 : 0;
     const queued = await queuedGalleryIds();
     for (const id of galleryIds) {
       if (queued.has(id)) continue;
       const row = await galleryGet(id);
       if (!row || row.sentAt) continue;
-      await done((await os("queue", "readwrite")).add({ event: EVENT, galleryId: id, takenAt: row.takenAt, camera: row.camera }));
+      await done((await os("queue", "readwrite")).add({ event: EVENT, galleryId: id, takenAt: row.takenAt, camera: row.camera, priv }));
     }
     for (const item of library) {
-      await done((await os("queue", "readwrite")).add({ event: EVENT, blob: item.blob, hash: item.hash, takenAt: item.takenAt, camera: "library", ref: item.ref }));
+      await done((await os("queue", "readwrite")).add({ event: EVENT, blob: item.blob, hash: item.hash, takenAt: item.takenAt, camera: "library", ref: item.ref, priv }));
     }
     emit("change");
     pump();
@@ -137,23 +139,29 @@ const Photos = (() => {
         if (!item) { emit("idle"); break; }
         if (!navigator.onLine) { emit("status", { item, state: "offline" }); scheduleRetry(); break; }
 
-        let body = item.blob;
+        let photo = item.blob, thumb = null;
         if (item.galleryId) {
           const row = await galleryGet(item.galleryId);
           if (!row || row.sentAt) { await queueDelete(item.id); continue; }   // deleted or already sent
-          body = row.blob;
+          photo = row.blob; thumb = row.thumb || null;
+        } else {
+          thumb = await makeThumb(photo);
         }
+        // The photo plus its small preview (the guest gallery grid loads the preview)
+        const body = new FormData();
+        body.append("photo", photo, "photo.jpg");
+        if (thumb) body.append("thumb", thumb, "thumb.jpg");
         emit("status", { item, state: "sending" });
         let res;
         try {
           res = await fetch(`/api/photos?e=${encodeURIComponent(item.event || EVENT)}`, {
             method: "POST",
             headers: {
-              "content-type": "image/jpeg",
               "x-guest-token": TOKEN,
               "x-uploader": uploader(),
               "x-taken-at": String(item.takenAt || Date.now()),
               "x-camera": item.camera || "environment",
+              "x-private": item.priv ? "1" : "0",
             },
             body,
           });
@@ -179,6 +187,20 @@ const Photos = (() => {
     } finally { pumping = false; }
   }
   addEventListener("online", () => { retryDelay = 2000; pump(); });
+
+  /** 400px JPEG preview of a photo from the phone's library (null if the browser can't). */
+  async function makeThumb(blob) {
+    let bmp, c;
+    try {
+      bmp = await createImageBitmap(blob);
+      const s = Math.min(1, 400 / Math.max(bmp.width, bmp.height));
+      c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      return await new Promise((res) => c.toBlob(res, "image/jpeg", 0.75));
+    } catch { return null; }
+    finally { bmp?.close?.(); if (c) c.width = c.height = 0; }      // iOS: free canvas memory now
+  }
 
   return {
     EVENT, TOKEN, links, uploader, setUploader, on: (t, fn) => bus.addEventListener(t, fn),

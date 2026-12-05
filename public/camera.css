@@ -267,3 +267,7 @@ body.sideways .toast, body.upside-down .toast {
   /* the start card scrolls on a short landscape screen */
   .sheet { overflow-y: auto; align-items: start; }
 }
+
+.credit { font-size: 17px; color: #1f3324; }
+.credit .link-btn { font: inherit; font-size: 17px; color: #2f4a34; background: none; border: 0; text-decoration: underline;
+  text-underline-offset: 3px; min-height: 44px; padding: 0 .4rem; cursor: pointer; }

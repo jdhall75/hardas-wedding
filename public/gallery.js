@@ -2,7 +2,7 @@
 // The gallery owns the tiles, selection, viewer and two-tap buttons. Each page supplies
 // its data and what its buttons do. Styles live in share.css.
 //
-//   const g = Gallery.create({ sr, tileStatus, canSelect, isDone, loadThumb, loadFull,
+//   const g = Gallery.create({ sr, tileStatus, selectable, canSelect, isDone, loadThumb, loadFull,
 //                              viewerStatus, selectLabel, actions, onSelect, onViewerClose });
 //   g.add(key, item)  g.render(listEl, keys)  g.paint(key)  g.remove(key)  g.open(key)
 //
@@ -77,6 +77,7 @@ const Gallery = (() => {
   function create(opts = {}) {
     const {
       tileStatus = () => null,           // it -> {text, state} | string | null  (pill on the tile)
+      selectable = true,                 // false: view-only (no tick boxes, no Select button)
       canSelect = () => true,            // it -> bool
       isDone = () => false,              // it -> bool  (dimmed tile)
       loadThumb = null,                  // async it -> url   (lazy, when the tile scrolls into view)
@@ -107,14 +108,14 @@ const Gallery = (() => {
       li.dataset.key = key;
       li.innerHTML = `
         <button class="view" type="button" aria-describedby="gst-${n}"><img alt="" decoding="async"></button>
-        <input type="checkbox" class="pick" id="gpk-${n}" aria-describedby="gst-${n}">
-        <label for="gpk-${n}" class="tick-hit"><span class="tick" aria-hidden="true"></span></label>
+        ${selectable ? `<input type="checkbox" class="pick" id="gpk-${n}" aria-describedby="gst-${n}">
+        <label for="gpk-${n}" class="tick-hit"><span class="tick" aria-hidden="true"></span></label>` : ""}
         <span class="status" id="gst-${n}"></span>`;
       const img = li.querySelector("img");
       if (it.thumbUrl) img.src = it.thumbUrl; else img.hidden = true;
       li.querySelector(".view").addEventListener("click", () => open(key));
       const box = li.querySelector(".pick");
-      box.addEventListener("change", () => {
+      box?.addEventListener("change", () => {
         box.checked ? selected.add(key) : selected.delete(key);
         paint(key);
         onSelect();
@@ -130,11 +131,13 @@ const Gallery = (() => {
       if (!it || !li) return;
       li.querySelector(".view").setAttribute("aria-label", `View ${it.label}`);
       const box = li.querySelector(".pick");
-      box.setAttribute("aria-label", `Select ${it.label}`);
-      box.disabled = !canSelect(it);
-      if (box.disabled) selected.delete(key);
-      box.checked = selected.has(key);
-      li.classList.toggle("on", box.checked);
+      if (box) {
+        box.setAttribute("aria-label", `Select ${it.label}`);
+        box.disabled = !canSelect(it);
+        if (box.disabled) selected.delete(key);
+        box.checked = selected.has(key);
+      }
+      li.classList.toggle("on", !!box?.checked);
       li.classList.toggle("done", !!isDone(it));
       let st = tileStatus(it);
       if (typeof st === "string") st = { text: st };
@@ -173,7 +176,7 @@ const Gallery = (() => {
     function setSelected(keys, on) {
       for (const k of keys) {
         const it = items.get(k);
-        if (on && it && canSelect(it)) selected.add(k); else selected.delete(k);
+        if (on && it && selectable && canSelect(it)) selected.add(k); else selected.delete(k);
         paint(k);
       }
       onSelect();
@@ -190,7 +193,7 @@ const Gallery = (() => {
 
     // Page actions, then the built-in Select button (wider, on the right).
     const row = viewer.querySelector(".v-actions");
-    row.style.gridTemplateColumns = [...actions.map(() => "1fr"), "1.4fr"].join(" ");
+    row.style.gridTemplateColumns = [...actions.map(() => "1fr"), ...(selectable ? ["1.4fr"] : [])].join(" ");
     const actionBtns = actions.map((a) => {
       const b = document.createElement("button");
       b.type = "button"; b.className = "v-action"; b.id = a.id;
@@ -227,7 +230,7 @@ const Gallery = (() => {
       const it = items.get(vKey);
       if (!it) return;
       const on = selected.has(vKey);
-      selBtn.hidden = !canSelect(it);
+      selBtn.hidden = !selectable || !canSelect(it);
       selBtn.setAttribute("aria-pressed", String(on));
       selBtn.textContent = selectLabel(it, on);
       $v("v-status").textContent = viewerStatus(it) || "";

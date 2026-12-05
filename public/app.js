@@ -21,6 +21,7 @@ const TOKEN = (() => {
 })();
 
 const API_HEADERS = { "x-guest-token": TOKEN };
+let FUNCTION_ID = 0;   // which function's seating chart to search (0 = the main list)
 const MIN_CHARS = 2;
 const DEBOUNCE_MS = 150;
 
@@ -55,7 +56,7 @@ async function fetchSuggestions(q) {
   inflight?.abort();
   inflight = new AbortController();
   try {
-    const res = await fetch(`/api/search?e=${enc(EVENT)}&q=${enc(q)}`, {
+    const res = await fetch(`/api/search?e=${enc(EVENT)}&q=${enc(q)}&f=${FUNCTION_ID}`, {
       signal: inflight.signal,
       headers: API_HEADERS,
     });
@@ -190,10 +191,14 @@ function showResult(g) {
   help.hidden = true;
   result.hidden = false;
   result.focus();
+  try {
+    if (!(typeof Kiosk !== "undefined" && Kiosk.on) && !localStorage.getItem("camera.uploader")) localStorage.setItem("camera.uploader", g.name);
+  } catch {}
   document.dispatchEvent(new CustomEvent("seat:shown"));
 }
 
 function reset() {
+  if (document.body.dataset.mode === "photos") return;
   input.value = "";
   lastQuery = "";
   renderSuggestions([], "");
@@ -251,6 +256,60 @@ else {
   const q = `e=${enc(EVENT)}&token=${enc(TOKEN)}`;
   $("camera-link").href = `/camera?${q}`;
   $("share-link").href = `/share?${q}`;
+  $("gallery-link").href = `/gallery?${q}`;
   $("photo-links").hidden = false;
   try { localStorage.setItem("seating.lastEvent", EVENT); } catch {}
+  loadSchedule();
 }
+
+// --- multi-day schedule ------------------------------------------------------
+// The page follows the schedule: seat search while the current function has
+// seating, photos otherwise. "Current" = the last one to start (or the first,
+// before anything has started). No schedule = always seat search.
+
+let schedule = null, scheduleFetched = 0;
+
+function currentFunction(fns, now = Date.now()) {
+  if (!fns.length) return null;
+  let cur = fns[0];
+  for (const f of fns) if (f.startsAt <= now) cur = f;
+  return cur;
+}
+
+function applySchedule() {
+  if (!schedule) return;
+  const cur = currentFunction(schedule.functions);
+  const seating = !cur || cur.seating;
+  const mode = seating ? "seating" : "photos";
+  const changed = document.body.dataset.mode !== mode || FUNCTION_ID !== (seating && cur ? cur.id : 0);
+  FUNCTION_ID = seating && cur ? cur.id : 0;
+  document.body.dataset.mode = mode;
+  const now = $("fn-now");
+  now.textContent = cur ? cur.name : "";
+  now.hidden = !cur;
+  $("gallery-link").hidden = !schedule.galleryOpen;
+  if (changed) {
+    if (!seating) { closeList(); result.hidden = true; help.hidden = true; combo.hidden = true; }
+    else if (result.hidden) combo.hidden = false;
+    input.value = ""; lastQuery = ""; renderSuggestions([], "");
+  }
+  document.dispatchEvent(new CustomEvent("schedule:change", { detail: { fn: cur, seating, galleryOpen: schedule.galleryOpen } }));
+}
+
+async function loadSchedule() {
+  try {
+    const res = await fetch(`/api/event?e=${enc(EVENT)}`, { headers: API_HEADERS });
+    if (res.status === 403) return lockOut();
+    if (!res.ok) return;
+    schedule = await res.json();
+    scheduleFetched = Date.now();
+    applySchedule();
+  } catch (err) { console.warn("schedule failed", err); }
+}
+
+// Pages left open (and kiosk tablets) move on to the next function by themselves
+setInterval(() => {
+  if (!TOKEN) return;
+  if (Date.now() - scheduleFetched > 10 * 60e3) loadSchedule(); else applySchedule();
+}, 30e3);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && TOKEN) loadSchedule(); });

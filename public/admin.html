@@ -32,6 +32,30 @@
     .tile .status[data-state="info"] { left: 0; right: 0; bottom: 0; top: auto; max-width: none; border-radius: 0; text-align: left;
                     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     body.has-bar main { padding-bottom: 9rem; }
+    #bar .bar-buttons { grid-template-columns: 1fr 1fr 1fr 1.4fr; }
+    @media (max-width: 520px) { #bar .bar-buttons { grid-template-columns: 1fr 1fr; } body.has-bar main { padding-bottom: 13rem; } }
+    .tile .status[data-flag] { background: #6b2a2a; color: #fff; }
+    section.block { margin-top: 2.5rem; }
+    section.block > header { text-align: center; }
+    .hint { font-size: 1rem; color: var(--forest-ink); margin: .5rem 0 1rem; text-align: left; }
+    #fn-list { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: .75rem; }
+    .fn { background: var(--card); border: 1px solid var(--line); padding: 1rem; text-align: left; }
+    .fn h2 { margin: 0; font-family: var(--serif); font-size: 1.3rem; }
+    .fn p { margin: .25rem 0 0; font-size: 1rem; color: var(--forest-ink); }
+    .fn .row { margin-top: .75rem; }
+    .fn .row > * { flex: 1 1 8rem; }
+    .fn label.file-btn { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 44px; padding: .5rem 1rem;
+                         border: 1px solid var(--forest); color: var(--forest); cursor: pointer; font-size: 1rem; }
+    .fn label.file-btn:focus-within { outline: 3px solid var(--forest); outline-offset: 2px; }
+    main button.armed { background: #8e1b1b; border-color: #8e1b1b; color: #fff; }
+    #fn-form { background: var(--card); border: 1px solid var(--line); padding: 1rem; }
+    #fn-form legend { font-family: var(--serif); font-size: 1.2rem; padding: 0 .3rem; }
+    .switch-row { display: flex; align-items: center; gap: .75rem; min-height: 44px; }
+    .switch-row input { width: 1.6rem; height: 1.6rem; accent-color: var(--forest); margin: 0; flex: none; }
+    .switch-row label { margin: 0; }
+    select { font: inherit; font-size: 1rem; min-height: 44px; padding: .4rem .6rem; border: 1px solid var(--line); background: #fff; color: inherit; }
+    .photo-filter { display: flex; align-items: center; gap: .6rem; justify-content: center; margin-top: 1rem; }
+    .photo-filter label { margin: 0; }
     @media (min-width: 700px) { main { width: min(100%, 52rem); } }
     a { color: var(--forest); }
   </style>
@@ -44,8 +68,9 @@
         <input id="event" required pattern="[a-z0-9][a-z0-9\-]{0,63}" placeholder="deanna-rohan"></div>
       <div><label class="caps" for="token">Admin token</label>
         <input id="token" type="password" required autocomplete="current-password"></div>
-      <div><label class="caps" for="file">CSV file (name, table[, seat][, party])</label>
-        <input id="file" type="file" accept=".csv,text/csv"></div>
+      <div><label class="caps" for="file">Main seating list CSV (name, table[, seat][, party])</label>
+        <p class="hint" id="file-hint">Used by any function with seating that has no list of its own.</p>
+        <input id="file" type="file" accept=".csv,text/csv" aria-describedby="file-hint"></div>
       <button id="go" type="submit">Upload &amp; replace list</button>
       <div class="row">
         <button id="show" type="button" class="ghost">Show QR link</button>
@@ -66,6 +91,31 @@
       </div>
     </div>
 
+    <section class="block" aria-labelledby="fn-title">
+      <header><p class="caps">Schedule</p><h1 id="fn-title">Functions</h1></header>
+      <p class="hint">Add each function of the wedding. The guest page follows the schedule: seat search during
+        functions with seating, photos the rest of the time. Photos are grouped by the function they were taken at.
+        Times are in this device's time zone.</p>
+      <div class="row"><button id="fn-load" type="button" class="ghost">Load schedule</button></div>
+      <p id="fn-status" class="caps" role="status" style="text-align:center"></p>
+      <ul id="fn-list" aria-label="Functions"></ul>
+      <form id="fn-form" hidden>
+        <fieldset style="border:0;padding:0;margin:0;display:grid;gap:1rem">
+          <legend id="fn-legend">Add a function</legend>
+          <div><label class="caps" for="fn-name">Name</label>
+            <input id="fn-name" required maxlength="60" placeholder="Sangeet"></div>
+          <div><label class="caps" for="fn-start">Starts</label>
+            <input id="fn-start" type="datetime-local" required></div>
+          <div class="switch-row"><input id="fn-seating" type="checkbox" role="switch">
+            <label for="fn-seating">Guests have assigned seats</label></div>
+          <div class="row">
+            <button id="fn-cancel" type="button" class="ghost" hidden>Cancel</button>
+            <button id="fn-save" type="submit">Add function</button>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+
     <section class="photos-head" aria-labelledby="photos-title">
       <p class="caps">Event camera</p>
       <h1 id="photos-title">Photos</h1>
@@ -73,6 +123,8 @@
         <button id="load-photos" type="button" class="ghost">Show photos</button>
         <button id="save-all" type="button" class="ghost">Save all to a folder…</button>
       </div>
+      <div class="photo-filter"><label class="caps" for="photo-fn">Show</label>
+        <select id="photo-fn"><option value="0">All functions</option></select></div>
       <p id="photo-status" class="caps" role="status"></p>
       <div id="photo-tools" class="photo-tools" hidden>
         <p>Tap a photo to see it. Tap the circle to select.</p>
@@ -89,6 +141,7 @@
     <div class="bar-buttons">
       <button id="a-delete" class="secondary" type="button" disabled>Delete</button>
       <button id="a-clear" class="secondary" type="button" disabled>Clear</button>
+      <button id="a-hide" class="secondary" type="button" disabled>Hide</button>
       <button id="a-download" class="primary" type="button" disabled>Download</button>
     </div>
   </div>
@@ -114,14 +167,16 @@
       $("qr").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
     }
 
-    async function call(method, path, body, cursor) {
+    async function call(method, path, body, cursor, query = {}) {
       if (!$("event").reportValidity() || !$("token").reportValidity()) return;
       try { localStorage.setItem("seating.event", ev()); } catch {}
       busy(true);
       try {
-        const res = await fetch(`/api/admin/${path}?e=${encodeURIComponent(ev())}` +
-                                (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""), {
-          method, headers: { ...auth(), ...(body ? { "content-type": "text/csv" } : {}) }, body,
+        const qs = new URLSearchParams({ e: ev(), ...(cursor ? { cursor } : {}), ...query });
+        const isJson = body && typeof body === "object";
+        const res = await fetch(`/api/admin/${path}?${qs}`, {
+          method, body: isJson ? JSON.stringify(body) : body,
+          headers: { ...auth(), ...(body ? { "content-type": isJson ? "application/json" : "text/csv" } : {}) },
         });
         const j = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -138,12 +193,13 @@
       const file = $("file").files[0];
       if (!file) return show(false, "Choose a CSV file first.");
       const j = await call("POST", "upload", await file.text());
-      if (j) show(true, `Loaded ${j.count} guests across ${j.tables} tables.`, j.guest_url);
+      if (j) show(true, `Loaded ${j.count} guests across ${j.tables} tables into the main list.`, j.guest_url);
     });
 
     $("show").addEventListener("click", async () => {
       const j = await call("GET", "stats");
-      if (j) show(true, `${j.count} guests across ${j.tables} tables.` +
+      if (j) Schedule.load();
+      if (j) show(true, `Main list: ${j.count} guests across ${j.tables} tables.` +
                         (j.guest_url ? "" : "\nNo guest link yet. Upload a list first."), j.guest_url);
     });
 
@@ -166,6 +222,7 @@
   </script>
   <script src="/zip.js"></script>
   <script src="/gallery.js"></script>
+  <script src="/admin-functions.js"></script>
   <script src="/admin-photos.js"></script>
 </body>
 </html>

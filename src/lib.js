@@ -117,18 +117,19 @@ export function parseGuestCsv(text) {
  * Query where every typed word prefix-matches some word of the name, any order:
  * "jo sm" matches "John Smith". ?1 is the event.
  */
-export function buildSearchSql(tokens) {
+export function buildSearchSql(tokens, { allLists = false, limit = MAX_SUGGESTIONS } = {}) {
+  // ?1 = event, ?2 = function id (ignored with allLists), ?3.. = name tokens
   const clauses = [], params = [];
   for (const tok of tokens) {
-    const a = params.length + 2;
+    const a = params.length + 3;
     clauses.push(`(search_key LIKE ?${a} OR search_key LIKE ?${a + 1})`);
     params.push(`${tok}%`, `% ${tok}%`);
   }
   const sql =
     "SELECT id, display_name, table_name FROM guests " +
-    `WHERE event = ?1 AND ${clauses.join(" AND ")} ` +
-    "ORDER BY (search_key LIKE ?2) DESC, display_name " + // names *starting* with first word rank first
-    `LIMIT ${MAX_SUGGESTIONS}`;
+    `WHERE event = ?1 AND ${allLists ? "?2 = ?2" : "function_id = ?2"} AND ${clauses.join(" AND ")} ` +
+    "ORDER BY (search_key LIKE ?3) DESC, display_name " + // names *starting* with first word rank first
+    `LIMIT ${limit}`;
   return { sql, params };
 }
 
@@ -208,3 +209,37 @@ export function buildManifest(event, token) {
     ],
   };
 }
+
+// ---- functions (the days/events of a multi-day wedding) -------------------------
+
+export const MAX_FUNCTIONS = 20;
+export const GALLERY_OPEN_DAYS = 30;          // guest gallery stays up this long after the last function
+
+/** Validate an admin's {name, startsAt, seating}. startsAt: ms or an ISO string with a zone. */
+export function parseFunctionInput(body) {
+  const name = String(body?.name ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 60);
+  const t = typeof body?.startsAt === "number" ? body.startsAt : Date.parse(body?.startsAt ?? "");
+  const errors = [];
+  if (!name) errors.push("name is required");
+  if (!Number.isFinite(t) || t < Date.UTC(2020, 0) || t > Date.UTC(2100, 0)) errors.push("a valid start date and time is required");
+  return { errors, value: { name, startsAt: t, seating: body?.seating ? 1 : 0 } };
+}
+
+/** Which function a moment belongs to: the last one that started at or before it
+ *  (anything before the first function counts as the first). fns sorted by startsAt. */
+export function functionAt(fns, t) {
+  if (!fns.length) return null;
+  let cur = fns[0];
+  for (const f of fns) if (f.startsAt <= t) cur = f;
+  return cur;
+}
+
+/** [from, to) in ms for one function's photos: from its start to the next one's. */
+export function functionRange(fns, id) {
+  const i = fns.findIndex((f) => f.id === id);
+  if (i < 0) return null;
+  return { from: i === 0 ? 0 : fns[i].startsAt, to: i + 1 < fns.length ? fns[i + 1].startsAt : 8.64e15 };
+}
+
+/** Small preview stored next to each photo: <event>/t/<same name>. */
+export const thumbKeyFor = (key) => key.replace("/p/", "/t/");

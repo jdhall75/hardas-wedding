@@ -1,12 +1,14 @@
 // Admin photos: the shared gallery (gallery.js) wired to R2.
 // Tap a photo to see it full size; tap the circle to select. Download the selection
-// as one zip, or delete it (two taps). Uses $, call, ev, auth and show from admin.html.
+// as one zip, hide it from the guest gallery, or delete it (two taps).
+// Uses $, call, ev, auth and show from admin.html, and Schedule from admin-functions.js.
 "use strict";
 
 (() => {
   const { plural } = Gallery;
   const grid = $("grid"), bar = $("bar"), selCount = $("sel-count");
-  const dlBtn = $("a-download"), delBtn = $("a-delete"), allBtn = $("sel-all"), clearBtn = $("a-clear");
+  const dlBtn = $("a-download"), delBtn = $("a-delete"), allBtn = $("sel-all"), clearBtn = $("a-clear"), hideBtn = $("a-hide");
+  const fnSel = $("photo-fn");
   let cursor = null;
 
   const timeOf = (p) => new Date(p.takenAt || p.uploaded);
@@ -23,15 +25,28 @@
     if (keep) blobs.set(key, b);
     return b;
   }
+  async function thumbBlob(p) {                       // the small preview the phone sent, if any
+    if (!p.thumb) return photoBlob(p.key);
+    const r = await fetch(`/api/admin/photo?e=${encodeURIComponent(ev())}&size=t&key=${encodeURIComponent(p.key)}`, { headers: auth() });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.blob();
+  }
   const forget = (p) => { if (p?.thumbUrl) URL.revokeObjectURL(p.thumbUrl); blobs.delete(p?.key); };
 
   const g = Gallery.create({
     sr: $("sr"),
-    tileStatus: (p) => ({ text: [p.uploader, hhmm(p)].filter(Boolean).join(" · "), state: "info" }),
-    loadThumb: async (p) => URL.createObjectURL(await photoBlob(p.key)),
-    loadFull: async (p) => p.thumbUrl || URL.createObjectURL(await photoBlob(p.key)),
-    viewerStatus: (p) => SOURCE[p.source] || "",
+    tileStatus: (p) => ({ text: [flags(p), p.uploader, hhmm(p)].filter(Boolean).join(" · "), state: "info" }),
+    isDone: (p) => p.hidden,                        // dimmed: guests don't see it
+    loadThumb: async (p) => URL.createObjectURL(await thumbBlob(p)),
+    loadFull: (p) => photoBlob(p.key),
+    viewerStatus: (p) => [flagsLong(p), SOURCE[p.source]].filter(Boolean).join(". "),
     actions: [
+      { id: "v-hide", text: (p) => (p.hidden ? "Show to guests" : "Hide"),
+        aria: (p) => (p.hidden ? "Show this photo in the guest gallery" : "Hide this photo from the guest gallery"),
+        hidden: (p) => p.private,
+        async run(p, key) {
+          try { await setHidden([key], !p.hidden); } catch (err) { show(false, `Couldn't change that: ${err.message}`); throw err; }
+        } },
       { id: "v-delete", text: "Delete", advance: true,
         confirm: () => ({ text: "Tap again to delete", prompt: "Tap again to delete this photo for good." }),
         async run(p, key) {
@@ -44,15 +59,23 @@
     onSelect: () => updateBar(),
   });
 
+  function flags(p) { return p.private ? "Couple only" : p.hidden ? "Hidden" : ""; }
+  function flagsLong(p) {
+    if (p.private) return "Sent just for the couple: not in the guest gallery";
+    return p.hidden ? "Hidden from the guest gallery" : "";
+  }
+  const labelOf = (p) => `${flags(p) ? flags(p) + " photo" : "Photo"}${p.uploader ? ` by ${p.uploader}` : ""}, taken at ${hhmm(p)}`;
+
   // ---- paging ------------------------------------------------------------------------------
   const setStatus = (extra = "") => ($("photo-status").textContent =
     `${plural(g.items.size, "photo")}${cursor ? " shown (more to load)" : ""}${extra}`);
 
   async function page(reset) {
     if (reset) { cursor = null; for (const p of g.items.values()) forget(p); g.clear(); }
-    const j = await call("GET", "photos", undefined, cursor);
+    const f = fnSel.value;
+    const j = await call("GET", "photos", undefined, cursor, f !== "0" ? { f } : {});
     if (!j) return;
-    for (const p of j.photos) g.add(p.key, { ...p, label: `Photo${p.uploader ? ` by ${p.uploader}` : ""}, taken at ${hhmm(p)}` });
+    for (const p of j.photos) g.add(p.key, { ...p, label: labelOf(p) });
     g.render(grid, j.photos.map((p) => p.key));
     cursor = j.cursor;
     $("more").hidden = !cursor;
@@ -62,6 +85,12 @@
   }
   $("load-photos").addEventListener("click", () => page(true));
   $("more").addEventListener("click", () => page(false));
+  fnSel.addEventListener("change", () => { if (g.items.size || cursor) page(true); });
+  Schedule.onChange((fns) => {
+    const keep = fnSel.value;
+    fnSel.replaceChildren(new Option("All functions", "0"), ...fns.map((f) => new Option(f.name, String(f.id))));
+    fnSel.value = fns.some((f) => String(f.id) === keep) ? keep : "0";
+  });
 
   allBtn.addEventListener("click", () => {
     const all = [...g.items.keys()];
@@ -84,17 +113,42 @@
     document.body.classList.toggle("has-bar", all > 0);
     selCount.textContent = n ? `${plural(n, "photo")} selected` : "Nothing selected";
     dlBtn.disabled = delBtn.disabled = clearBtn.disabled = n === 0;
+    const sel = [...g.selected].map((k) => g.get(k)).filter((p) => p && !p.private);
+    hideBtn.disabled = sel.length === 0;
+    hideBtn.textContent = sel.length && sel.every((p) => p.hidden) ? "Show to guests" : "Hide";
     dlBtn.textContent = n > 1 ? `Download ${n} (zip)` : "Download";
     allBtn.textContent = all && [...g.items.keys()].every((k) => g.selected.has(k)) ? "Select none" : `Select all ${all}`;
     delTap.disarm();
     labelDelete();
   }
 
+  async function setHidden(keys, hidden) {
+    for (let i = 0; i < keys.length; i += 500) {
+      const r = await fetch(`/api/admin/photos/hide?e=${encodeURIComponent(ev())}`, {
+        method: "POST", headers: { ...auth(), "content-type": "application/json" },
+        body: JSON.stringify({ keys: keys.slice(i, i + 500), hidden }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+    }
+    for (const k of keys) { const p = g.get(k); if (p) { p.hidden = hidden; p.label = labelOf(p); g.paint(k); } }
+    updateBar();
+    g.announce(`${plural(keys.length, "photo")} ${hidden ? "hidden from" : "shown in"} the guest gallery.`);
+  }
+
+  hideBtn.addEventListener("click", async () => {
+    const sel = selectedKeys().filter((k) => !g.get(k)?.private);
+    if (!sel.length) return;
+    const hide = !sel.every((k) => g.get(k).hidden);
+    hideBtn.disabled = true;
+    try { await setHidden(sel, hide); }
+    catch (err) { show(false, `Couldn't change that: ${err.message}`); updateBar(); }
+  });
+
   async function deleteKeys(keys) {
-    for (let i = 0; i < keys.length; i += 1000) {
+    for (let i = 0; i < keys.length; i += 500) {
       const r = await fetch(`/api/admin/photos/delete?e=${encodeURIComponent(ev())}`, {
         method: "POST", headers: { ...auth(), "content-type": "application/json" },
-        body: JSON.stringify({ keys: keys.slice(i, i + 1000) }),
+        body: JSON.stringify({ keys: keys.slice(i, i + 500) }),
       });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
     }

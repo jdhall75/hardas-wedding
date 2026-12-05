@@ -92,9 +92,42 @@ const Kiosk = (() => {
   });
 
   // ---- kiosk behaviour --------------------------------------------------------------------
+  // ---- slideshow: while the tablet isn't seating anyone ------------------------------------
+  // Shows after a minute idle on a clean search screen, or all the time during a function
+  // without seating. A tap brings the search back (when there is one).
+  let show = null, hintTimer, ssTaps = [];
+  const photosMode = () => body.dataset.mode === "photos";
+  function slideshow() {
+    if (show || typeof Slideshow === "undefined" || !TOKEN) return show;
+    show = Slideshow.create({ event: EVENT, token: TOKEN });
+    const hint = document.createElement("p");
+    hint.className = "ss-hint"; hint.hidden = true;
+    hint.textContent = "Scan the QR code to share your photos";
+    show.el.append(hint);
+    document.body.append(show.el);
+    show.el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      const now = Date.now();                      // the same 5-tap secret switch works here
+      ssTaps = [...ssTaps.filter((t) => now - t < TAP_WINDOW), now];
+      if (ssTaps.length >= TAPS) { ssTaps = []; openSwitch(); return; }
+      if (!photosMode()) { stopSlideshow(); idle(); input.focus(); return; }
+      hint.hidden = false;
+      clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => (hint.hidden = true), 4000);
+    });
+    return show;
+  }
+  function startSlideshow() { if (on() && !dlg.open) slideshow()?.start(); }
+  function stopSlideshow() { show?.stop(); }
+  document.addEventListener("schedule:change", () => {
+    if (!on()) return;
+    if (photosMode()) startSlideshow(); else if (show?.running) { stopSlideshow(); idle(); }
+  });
+
   function apply() {
     const k = on();
     body.classList.toggle("kiosk", k);
+    if (!k) stopSlideshow(); else if (photosMode()) startSlideshow();
     document.getElementById("reset").textContent = k ? "Find another guest" : "Not you? Search again";
     if (k) { keepAwake(); fullscreen(); idle(); }
     else {
@@ -129,9 +162,12 @@ const Kiosk = (() => {
   function idle() {
     clearTimeout(idleTimer);
     if (!on()) return;
-    idleTimer = setTimeout(() => { if (input.value || !result.hidden) cleanSlate(); idle(); }, IDLE_MS);
+    idleTimer = setTimeout(() => {
+      if (input.value || !result.hidden) { cleanSlate(); idle(); }   // tidy up first, slideshow a minute later
+      else startSlideshow();
+    }, IDLE_MS);
   }
-  ["pointerdown", "keydown", "input"].forEach((t) => document.addEventListener(t, idle, true));
+  ["pointerdown", "keydown", "input"].forEach((t) => document.addEventListener(t, () => { if (!show?.running) idle(); }, true));
 
   document.addEventListener("seat:shown", () => {
     if (!on()) return;

@@ -14,7 +14,9 @@
   <title>Deanna &amp; Rohan · Camera</title>
   <link rel="stylesheet" href="/camera.css">
   <link rel="stylesheet" href="/nav.css">
+  <link rel="stylesheet" href="/name-combo.css">
   <script src="/photos.js" defer></script>
+  <script src="/name-combo.js" defer></script>
   <script src="/overlays.js" defer></script>
   <script src="/camera.js" defer></script>
 </head>
@@ -42,8 +44,10 @@
     <div class="sheet-card" tabindex="-1">
       <h1 id="sheet-title" class="script">Say cheese</h1>
       <p id="sheet-text">Photos stay on your phone. Afterwards, pick your favourites to send to Deanna &amp; Rohan.</p>
+      <p id="credit" class="credit" hidden>Photos credited to <strong id="credit-name"></strong>
+        <button id="credit-change" type="button" class="link-btn" aria-label="Change the name your photos are credited to">Change</button></p>
       <label for="uploader">Your name (optional)</label>
-      <input id="uploader" type="text" autocomplete="name" maxlength="40" placeholder="So they know who took it">
+      <input id="uploader" type="text" autocomplete="name" maxlength="40" placeholder="Start typing your full name">
       <button id="start" type="button" class="primary">Open camera</button>
       <p id="ios-hint" class="hint" hidden>
         Tip: tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>, to keep this camera one tap away.

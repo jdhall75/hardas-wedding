@@ -1,0 +1,15 @@
+/* "Your name" autocomplete (name-combo.js), on the camera sheet and the share page */
+.name-combo { position: relative; width: 100%; }
+.name-combo input { width: 100%; box-sizing: border-box; }
+.name-combo [role="listbox"] {
+  position: absolute; left: 0; right: 0; top: 100%; z-index: 20;
+  list-style: none; margin: 4px 0 0; padding: 0; text-align: left;
+  background: #fbf8f1; border: 1px solid #d8cfbb; box-shadow: 0 10px 24px -12px rgba(31, 51, 36, .45);
+  max-height: 15rem; overflow-y: auto;
+}
+.name-combo [role="option"] {
+  display: block; padding: .75rem 1rem; min-height: 44px; box-sizing: border-box;
+  font-size: 1.1rem; color: #1f3324; cursor: pointer; letter-spacing: normal; text-transform: none;
+}
+.name-combo [role="option"] + [role="option"] { border-top: 1px solid #efe8d8; }
+.name-combo [role="option"][aria-selected="true"], .name-combo [role="option"]:hover { background: #eef0e6; }

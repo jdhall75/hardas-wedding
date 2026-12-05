@@ -222,6 +222,160 @@ test("admin bulk-deletes selected photos, only from its own event", async () => 
   assert.deepEqual(left, [keys[3]]);
 });
 
+// ---- functions (multi-day schedule) and the guest gallery ----------------------
+const jsonReq = (path, method, body, headers = AUTH) =>
+  req(path, { method, headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
+const HOUR = 3600e3;
+
+test("admin manages functions; each seated function has its own seating chart", async () => {
+  const E = "multi";
+  assert.equal((await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Mehndi", startsAt: Date.now() }, {})).status, 401);
+  assert.equal((await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "", startsAt: Date.now() })).status, 400);
+  assert.equal((await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "X", startsAt: "not a date" })).status, 400);
+
+  const t0 = Date.now() - 5 * HOUR;
+  const a = await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Mehndi", startsAt: t0, seating: false })).json();
+  const b = await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Reception", startsAt: new Date(t0 + 2 * HOUR).toISOString(), seating: true })).json();
+  assert.deepEqual(b.functions.map((f) => f.name), ["Mehndi", "Reception"]);
+
+  // Same guest, different table per function; the original single list (f=0) is untouched
+  await load(SAMPLE, E);
+  const up = await req(`/api/admin/upload?e=${E}&f=${b.id}`, { method: "POST", headers: AUTH,
+    body: "name,table\nJane Smith,Lotus\nRavi Kumar,Lotus\n" });
+  assert.equal(up.status, 200);
+  assert.equal((await req(`/api/admin/upload?e=${E}&f=999`, { method: "POST", headers: AUTH, body: "name,table\nA B,1\n" })).status, 404);
+
+  const tok = await tokenFor(E);
+  const find = async (f) => (await (await req(`/api/search?e=${E}&q=jane&f=${f}`, { headers: { "x-guest-token": tok } })).json()).results;
+  assert.equal((await find(b.id))[0].table, "Lotus");
+  assert.equal((await find(0))[0].table, "Table 1");
+  assert.equal((await find(a.id))[0].table, "Table 1");     // no chart of its own: the main list
+  const hit = (await find(b.id))[0];
+  const g = await (await req(`/api/guest/${hit.id}?e=${E}`, { headers: { "x-guest-token": tok } })).json();
+  assert.deepEqual(g.tablemates, ["Ravi Kumar"]);           // only from the same function
+
+  // guests see the schedule
+  const ev = await (await req(`/api/event?e=${E}`, { headers: { "x-guest-token": tok } })).json();
+  assert.deepEqual(ev.functions.map((f) => [f.name, f.seating]), [["Mehndi", false], ["Reception", true]]);
+  assert.equal(ev.galleryOpen, true);
+  assert.equal((await req(`/api/event?e=${E}`)).status, 403);
+
+  // edit and delete (deleting drops its seating chart too)
+  const ed = await (await jsonReq(`/api/admin/function?e=${E}&id=${a.id}`, "PUT", { name: "Mehndi & Haldi", startsAt: t0, seating: false })).json();
+  assert.equal(ed.functions[0].name, "Mehndi & Haldi");
+  assert.equal(ed.functions[1].guests, 2);
+  assert.equal((await jsonReq(`/api/admin/function?e=other&id=${a.id}`, "PUT", { name: "x", startsAt: t0 })).status, 404);
+  const del = await (await req(`/api/admin/function?e=${E}&id=${b.id}`, { method: "DELETE", headers: AUTH })).json();
+  assert.deepEqual(del.functions.map((f) => f.id), [a.id]);
+  assert.equal((await find(b.id))[0].table, "Table 1");     // deleted function's chart is gone
+});
+
+test("name lookup for photo credits spans every seating list, each name once", async () => {
+  const E = "credits";
+  await load("name,table\nJane Smith,1\nPriya Patel,2\n", E);
+  const f = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Reception", startsAt: Date.now(), seating: true })).json()).id;
+  await req(`/api/admin/upload?e=${E}&f=${f}`, { method: "POST", headers: AUTH, body: "name,table\nJane Smith,Lotus\nPriyanka Shah,Rose\n" });
+  const tok = await tokenFor(E);
+  const look = async (q) => (await (await req(`/api/names?e=${E}&q=${q}`, { headers: { "x-guest-token": tok } })).json()).names;
+  assert.deepEqual(await look("pri"), ["Priya Patel", "Priyanka Shah"]);
+  assert.deepEqual(await look("jane"), ["Jane Smith"]);
+  assert.deepEqual(await look("j"), []);
+  assert.equal((await req(`/api/names?e=${E}&q=jane`)).status, 403);
+});
+
+test("guest gallery: no names or times, private and hidden photos left out, grouped by function", async () => {
+  const E = "gal";
+  await load(SAMPLE, E);
+  const t0 = Date.now() - 10 * HOUR;
+  const f1 = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Sangeet", startsAt: t0 })).json()).id;
+  const f2 = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Wedding", startsAt: t0 + 5 * HOUR })).json()).id;
+  const tok = await tokenFor(E);
+
+  const sent = [];
+  const send = async (takenAt, extra = {}) => {
+    const r = await upload(JPEG, { event: E, headers: { "x-uploader": "Aunt Meera", "x-taken-at": String(takenAt), ...extra } });
+    assert.equal(r.status, 201);
+    sent.push((await r.json()).key);
+    await new Promise((r) => setTimeout(r, 5));
+  };
+  await send(t0 + HOUR);                         // Sangeet
+  await send(t0 + 6 * HOUR);                     // Wedding
+  await send(t0 + 7 * HOUR, { "x-private": "1" });  // just for the couple
+  await send(t0 + 8 * HOUR);                     // will be hidden
+
+  // multipart with a thumbnail
+  const fd = new FormData();
+  fd.append("photo", new Blob([JPEG], { type: "image/jpeg" }), "p.jpg");
+  fd.append("thumb", new Blob([JPEG.slice(0, 3), new Uint8Array([1, 2, 3])], { type: "image/jpeg" }), "t.jpg");
+  const mp = await req(`/api/photos?e=${E}`, { method: "POST", body: fd, headers: { "x-guest-token": tok, "x-taken-at": String(t0 + 2 * HOUR) } });
+  assert.equal(mp.status, 201);
+  sent.push((await mp.json()).key);
+
+  assert.equal((await jsonReq(`/api/admin/photos/hide?e=${E}`, "POST", { keys: [sent[3]], hidden: true })).status, 200);
+
+  const gal = async (q = "") => req(`/api/gallery?e=${E}${q}`, { headers: { "x-guest-token": tok } });
+  assert.equal((await req(`/api/gallery?e=${E}`)).status, 403);
+  const all = await (await gal()).json();
+  const id = (k) => k.split("/").pop().replace(".jpg", "");
+  assert.deepEqual(all.photos.map((p) => p.id), [sent[4], sent[1], sent[0]].map(id));   // newest upload first
+  assert.deepEqual(Object.keys(all.photos[0]).sort(), ["at", "f", "id", "thumb"]);      // nothing about who took it
+  assert.equal(all.photos[0].thumb, true);
+  assert.deepEqual(all.photos.map((p) => p.f), [f1, f2, f1]);
+  assert.deepEqual((await (await gal(`&f=${f1}`)).json()).photos.map((p) => p.id), [sent[4], sent[0]].map(id));
+  assert.deepEqual((await (await gal(`&since=${all.photos[1].at}`)).json()).photos.map((p) => p.id), [id(sent[4])]);
+
+  // images: token in the query works (for <img src>); private/hidden are not served
+  const img = (k, size = "f", t = tok) => req(`/api/img?e=${E}&id=${id(k)}&size=${size}&token=${t}`);
+  const full = await img(sent[0]);
+  assert.equal(full.status, 200);
+  assert.deepEqual(new Uint8Array(await full.arrayBuffer()), JPEG);
+  assert.equal((await (await img(sent[4], "t")).arrayBuffer()).byteLength, 6);   // the thumbnail
+  assert.equal((await img(sent[2])).status, 404);
+  assert.equal((await img(sent[3])).status, 404);
+  assert.equal((await img(sent[0], "f", "x".repeat(20))).status, 403);
+  assert.equal((await req(`/api/img?e=${E}&id=../x&token=${tok}`)).status, 400);
+
+  // the admin still sees everything, with the markers
+  const adm = (await (await req(`/api/admin/photos?e=${E}`, { headers: AUTH })).json()).photos;
+  assert.equal(adm.length, 5);
+  assert.deepEqual(adm.map((p) => [p.private, p.hidden]), [[false, false], [false, true], [true, false], [false, false], [false, false]]);
+  assert.deepEqual((await (await req(`/api/admin/photos?e=${E}&f=${f2}`, { headers: AUTH })).json()).photos.length, 3);
+
+  // unhide; deleting removes the thumbnail too
+  await jsonReq(`/api/admin/photos/hide?e=${E}`, "POST", { keys: [sent[3]], hidden: false });
+  assert.equal((await img(sent[3])).status, 200);
+  await jsonReq(`/api/admin/photos/delete?e=${E}`, "POST", { keys: [sent[4]] });
+  assert.equal((await img(sent[4], "t")).status, 404);
+});
+
+test("guest gallery pages without gaps", async () => {
+  const E = "pages";
+  await load(SAMPLE, E);
+  const tok = await tokenFor(E);
+  for (let i = 0; i < 65; i++) await upload(JPEG, { event: E });
+  const seen = [];
+  let cursor = "";
+  do {
+    const j = await (await req(`/api/gallery?e=${E}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, { headers: { "x-guest-token": tok } })).json();
+    seen.push(...j.photos.map((p) => p.id));
+    cursor = j.cursor;
+  } while (cursor);
+  assert.equal(seen.length, 65);
+  assert.equal(new Set(seen).size, 65);
+});
+
+test("guest gallery closes 30 days after the last function", async () => {
+  const E = "closed";
+  await load(SAMPLE, E);
+  await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Old wedding", startsAt: Date.UTC(2021, 5, 1) });
+  const key = (await (await upload(JPEG, { event: E })).json()).key;
+  const tok = await tokenFor(E);
+  assert.equal((await req(`/api/gallery?e=${E}`, { headers: { "x-guest-token": tok } })).status, 410);
+  assert.equal((await req(`/api/img?e=${E}&id=${key.split("/").pop().replace(".jpg", "")}&token=${tok}`)).status, 410);
+  assert.equal((await (await req(`/api/event?e=${E}`, { headers: { "x-guest-token": tok } })).json()).galleryOpen, false);
+  assert.equal((await req(`/api/admin/photos?e=${E}`, { headers: AUTH })).status, 200);   // the couple keep access
+});
+
 test("uploader name is sanitized", async () => {
   await load(SAMPLE, "names");
   await upload(JPEG, { event: "names", headers: { "x-uploader": "Aunt <b>Meera</b>" } });
