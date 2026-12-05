@@ -262,6 +262,10 @@ else {
   loadSchedule();
 }
 
+// sw-update.js: never reload into a new version mid-search, on a result, or on a kiosk tablet
+// (a reload would drop its full screen until someone taps)
+window.appBusy = () => !!input.value.trim() || !result.hidden || document.body.classList.contains("kiosk");
+
 // --- multi-day schedule ------------------------------------------------------
 // The page follows the schedule: seat search while the current function has
 // seating, photos otherwise. "Current" = the last one to start (or the first,

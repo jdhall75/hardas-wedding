@@ -4,13 +4,13 @@
 // Cloudflare serves /x.html as a redirect to /x. A browser refuses to load a
 // page from a cached *redirected* response, so this worker caches only the
 // clean URLs and never hands a redirect back to a navigation.
-const VERSION = "v21";
+const VERSION = "v22";
 const SHELL = `shell-${VERSION}`;
 const ASSETS = [
   "/camera", "/camera.css", "/camera.js", "/overlays.js", "/art/toast-glasses.webp", "/encoder.js", "/photos.js",
   "/share", "/share.js", "/gallery.js", "/name-combo.js", "/name-combo.css", "/share.css", "/nav.css",
   "/", "/styles.css", "/app.js", "/kiosk.js", "/slideshow.js", "/slideshow.css",
-  "/gallery", "/guest-gallery.js",
+  "/gallery", "/guest-gallery.js", "/sw-update.js",
   "/fonts/pinyon-script-latin-400-normal.woff2",
   "/fonts/cormorant-garamond-latin-400-normal.woff2",
   "/icons/icon-192.png", "/icons/icon-512.png",

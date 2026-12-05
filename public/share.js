@@ -292,5 +292,6 @@ async function refreshPending() {
   });
   refreshPending();
   Photos.pump();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  // sw-update.js: no reload into a new version while photos are picked or one is open
+  window.appBusy = () => g.selected.size > 0 || g.viewerOpen;
 })();

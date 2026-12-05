@@ -55,6 +55,8 @@
     ],
   });
 
+  window.appBusy = () => g.viewerOpen;           // sw-update.js: not while a photo is open
+
   const labelFor = (p) => (fnName(p.f) ? `Photo from the ${fnName(p.f)}` : "Wedding photo");
   function add(photos) {
     for (const p of photos) g.add(p.id, { ...p, label: labelFor(p) });

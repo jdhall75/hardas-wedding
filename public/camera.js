@@ -33,7 +33,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   link.href = `/api/manifest?e=${encodeURIComponent(EVENT)}&token=${encodeURIComponent(TOKEN)}`;
   document.head.append(link);
 })();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+// sw-update.js registers the service worker and reloads into a new deploy when it's safe
 
 const isStandalone = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches
   || navigator.standalone === true;
@@ -334,6 +334,8 @@ function shutterFeedback() {
 let processing = 0;   // shots snapped but not yet encoded + queued
 
 let busy = false;
+// Don't reload into a new version mid-shot or while a photo is still being saved (sw-update.js)
+window.appBusy = () => busy || processing > 0;
 async function takePhoto() {
   if (busy) return;
   busy = true;
