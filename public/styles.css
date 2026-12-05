@@ -150,12 +150,14 @@ input:focus { outline: none; border-color: var(--forest); box-shadow: 0 0 0 3px 
 }
 .camera-link svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
 .camera-link:active { background: #eef0e6; }
+.camera-link span { text-align: center; }
 
 /* ---- schedule: the current function's name, and photo mode (no seating at this function) ---- */
 .fn-now { margin: 0 0 1rem; font-family: var(--serif); font-size: 1.5rem; color: var(--forest-ink); text-align: center; }
 body[data-mode="photos"] .combo, body[data-mode="photos"] #result { display: none; }
 body[data-mode="photos"] .photo-links { margin-top: .5rem; }
-body[data-mode="photos"] .camera-link { width: min(100%, 22rem); font-size: 1.15rem; min-height: 56px; }
+body[data-mode="photos"] .camera-link,
+.photo-links.even .camera-link { width: min(100%, 22rem); font-size: 1.15rem; min-height: 56px; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #result { animation: none; } }
