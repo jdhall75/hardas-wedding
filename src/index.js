@@ -16,14 +16,14 @@
  *
  *   GET  /api/manifest?e=&token=            -> PWA manifest for the event camera (no token check)
  *
- * Sign-in with a code by email or text (see auth.js): POST /api/auth/start, /api/auth/verify, /api/auth/logout; GET /api/auth/me
+ * Sign-in with a code by text (see auth.js): POST /api/auth/start, /api/auth/verify, /api/auth/logout; GET /api/auth/me
  *
  * Admin routes need  Authorization: Bearer <ADMIN_TOKEN>  (the master key), or the session
  * cookie of someone on that event's admin list:
  *
  *   GET  /api/admin/whoami?e=               -> your role for this event (master | owner | admin)
  *   GET  /api/admin/team?e=                 -> who can manage this event
- *   POST /api/admin/team?e=                 -> owners: add {login: email or phone, role: owner|admin}
+ *   POST /api/admin/team?e=                 -> owners: add {login: mobile number, role: owner|admin}
  *   DELETE /api/admin/team?e=&login=        -> owners: remove (an event keeps at least one owner)
  *
  *   POST /api/admin/upload?e=&f=            -> replace one function's guest list from CSV
@@ -87,7 +87,7 @@ async function checkGuest(db, event, supplied) {
 /**
  * Who may use the admin routes for this event:
  *   {role: "master"}            the ADMIN_TOKEN secret (Authorization: Bearer)
- *   {role: "owner"|"admin", login}  signed in (email or phone) and on this event's list
+ *   {role: "owner"|"admin", login}  signed in by text and on this event's list
  *   null                         nobody
  */
 async function adminAccess(request, env, event) {
@@ -551,7 +551,7 @@ export default {
             const body = await request.json().catch(() => null);
             const login = normalizeLogin(body?.login);
             const role = ROLES.includes(body?.role) ? body.role : "admin";
-            if (!login) return json({ error: "Enter an email address or a mobile number." }, 400);
+            if (!login) return json({ error: "Enter a mobile number. Numbers outside the US start with + and the country code." }, 400);
             const n = (await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE event = ?1").bind(event).first()).n;
             if (n >= 20) return json({ error: "at most 20 people per event" }, 400);
             await db.batch([

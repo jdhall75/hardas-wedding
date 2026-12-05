@@ -2,7 +2,7 @@
 // Uses $, call, show from admin.html; Gallery.twoTap.
 "use strict";
 
-/** +15405551234 -> (540) 555-1234; other numbers and emails as stored. */
+/** +15405551234 -> (540) 555-1234; other numbers as stored. */
 window.prettyLogin = (l) => {
   const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(l || "");
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : l;
@@ -15,8 +15,8 @@ window.prettyLogin = (l) => {
   function render(j) {
     form.hidden = !j.canManage;
     $("team-hint").textContent = j.canManage
-      ? "Everyone here signs in with a code sent by email or text. Owners can add and remove people."
-      : "Everyone here signs in with a code sent by email or text. Ask an owner to add or remove people.";
+      ? "Everyone here signs in with a code sent by text. Owners can add and remove people."
+      : "Everyone here signs in with a code sent by text. Ask an owner to add or remove people.";
     const owners = j.team.filter((t) => t.role === "owner").length;
     list.replaceChildren(...j.team.map((t, i) => {
       const li = document.createElement("li");

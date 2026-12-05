@@ -418,47 +418,63 @@ test("phone error reports: guest token, size and rate limits; only admin can rea
   assert.equal((await (await req(`/api/admin/errors?e=${E}`, { headers: AUTH })).json()).errors.length, 30);
 });
 
-// ---- admin sign-in (email or text) ----------------------------------------------------
+// ---- admin sign-in (code by text, via the stand-in Twilio above) -------------------
+const GOOD = "246810";
 const startLogin = (login, headers = {}) => jsonReq("/api/auth/start", "POST", { login }, headers);
 const verifyLogin = (login, code, headers = {}) => jsonReq("/api/auth/verify", "POST", { login, code }, headers);
-async function signIn(login) {
-  const { devCode } = await (await startLogin(login)).json();
-  const r = await verifyLogin(login, devCode);
+async function signIn(login, headers = {}) {
+  assert.equal((await startLogin(login, headers)).status, 200);
+  const r = await verifyLogin(login, GOOD, headers);
   assert.equal(r.status, 200);
   const cookie = r.headers.getSetCookie().find((c) => c.startsWith("admin_session="));
   assert.match(cookie, /HttpOnly/); assert.match(cookie, /SameSite=Strict/); assert.match(cookie, /Path=\/api/);
   return { cookie: cookie.split(";")[0], body: await r.json() };
 }
 
-test("email sign-in: invite-only, one-time codes, sessions scoped to the person's events", async () => {
+test("sign-in: invite-only, one-time codes, sessions scoped to the person's events", async () => {
   const E = "signin";
+  const IP = { "cf-connecting-ip": "203.0.113.1" };
   await load(SAMPLE, E);
   await load(SAMPLE, "other-wedding");
 
-  // Not on any list: same answer, no code
-  const stranger = await (await startLogin("stranger@example.com")).json();
-  assert.equal(stranger.ok, true);
-  assert.equal(stranger.devCode, undefined);
-  assert.equal((await startLogin("not an email")).status, 400);
+  // Not on any list: same answer, and Twilio is never called (no texting strangers)
+  twilioCalls.length = 0;
+  const stranger = await (await startLogin("+447700900123", IP)).json();
+  assert.deepEqual([stranger.ok, stranger.devCode], [true, undefined]);
+  assert.equal(twilioCalls.length, 0);
+  assert.equal((await startLogin("not a number", IP)).status, 400);
+  assert.equal((await startLogin("deanna@example.com", IP)).status, 400);       // no email sign-in
 
-  // The master token adds the first owner
-  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "Deanna@Example.com", role: "owner" }, {})).status, 401);
-  const added = await (await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "Deanna@Example.com", role: "owner" })).json();
-  assert.deepEqual(added.team.map((t) => [t.login, t.role]), [["deanna@example.com", "owner"]]);
+  // The master token adds the first owner; US numbers can be typed any way
+  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "(540) 555-0101", role: "owner" }, {})).status, 401);
+  const added = await (await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "(540) 555-0101", role: "owner" })).json();
+  assert.deepEqual(added.team.map((t) => [t.login, t.role]), [["+15405550101", "owner"]]);
+  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "555-0123" })).status, 400);
+  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "x@example.com" })).status, 400);
 
-  // Wrong codes: five strikes and the code is dead, even the right one
-  const { devCode } = await (await startLogin("deanna@example.com")).json();
-  assert.match(devCode, /^\d{6}$/);
-  const wrongCode = devCode === "000000" ? "111111" : "000000";
-  for (let i = 0; i < 5; i++) assert.equal((await verifyLogin("deanna@example.com", wrongCode)).status, 401);
-  assert.equal((await verifyLogin("deanna@example.com", devCode)).status, 401);
+  // Listed: Twilio texts the code; nothing comes back to the browser
+  twilioCalls.length = 0;
+  const sent = await (await startLogin("1-540-555-0101", IP)).json();
+  assert.deepEqual([sent.ok, sent.devCode], [true, undefined]);
+  assert.equal(twilioCalls.length, 1);
+  assert.equal(twilioCalls[0].path, "/v2/Services/VAtest/Verifications");
+  assert.deepEqual(twilioCalls[0].form, { To: "+15405550101", Channel: "sms" });
+  assert.equal(twilioCalls[0].auth, "Basic " + Buffer.from("ACtest:tw-secret").toString("base64"));
+
+  // Wrong codes are checked with Twilio; five strikes and the code is dead, even the right one
+  for (let i = 0; i < 5; i++) assert.equal((await verifyLogin("5405550101", "111111", IP)).status, 401);
+  assert.deepEqual(twilioCalls.at(-1).form, { To: "+15405550101", Code: "111111" });
+  const calls = twilioCalls.length;
+  assert.equal((await verifyLogin("5405550101", GOOD, IP)).status, 401);
+  assert.equal(twilioCalls.length, calls);                                            // without asking Twilio
 
   // A fresh code works once
-  const { cookie, body } = await signIn("deanna@example.com");
+  const { cookie, body } = await signIn("+1 540 555 0101", IP);
+  assert.equal(body.login, "+15405550101");
   assert.deepEqual(body.events, [{ event: E, role: "owner" }]);
+  assert.equal((await verifyLogin("+15405550101", GOOD, IP)).status, 401);            // used up
   const H = { cookie };
-  const me = await (await req("/api/auth/me", { headers: H })).json();
-  assert.equal(me.login, "deanna@example.com");
+  assert.equal((await (await req("/api/auth/me", { headers: H })).json()).login, "+15405550101");
 
   // Her event only
   assert.equal((await req(`/api/admin/stats?e=${E}`, { headers: H })).status, 200);
@@ -470,15 +486,21 @@ test("email sign-in: invite-only, one-time codes, sessions scoped to the person'
   assert.equal((await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Haldi", startsAt: Date.now() }, H)).status, 200);
 
   // Owners manage the team; admins can't; the last owner can't remove herself
-  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "planner@example.com", role: "admin" }, H)).status, 200);
-  const planner = await signIn("planner@example.com");
-  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "x@example.com" }, { cookie: planner.cookie })).status, 403);
+  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "540 555 0102", role: "admin" }, H)).status, 200);
+  const planner = await signIn("5405550102", IP);
+  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "5405550103" }, { cookie: planner.cookie })).status, 403);
   assert.equal((await req(`/api/admin/stats?e=${E}`, { headers: { cookie: planner.cookie } })).status, 200);
-  assert.equal((await req(`/api/admin/team?e=${E}&login=deanna@example.com`, { method: "DELETE", headers: H })).status, 400);
+  assert.equal((await req(`/api/admin/team?e=${E}&login=%2B15405550101`, { method: "DELETE", headers: H })).status, 400);
 
   // Removing someone takes effect at once
-  assert.equal((await req(`/api/admin/team?e=${E}&login=planner@example.com`, { method: "DELETE", headers: H })).status, 200);
+  assert.equal((await req(`/api/admin/team?e=${E}&login=%2B15405550102`, { method: "DELETE", headers: H })).status, 200);
   assert.equal((await req(`/api/admin/stats?e=${E}`, { headers: { cookie: planner.cookie } })).status, 401);
+
+  // Twilio refuses a number: a clear error, not a hang
+  await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "+15005550001" });
+  const bad = await startLogin("+15005550001", IP);
+  assert.equal(bad.status, 502);
+  assert.match((await bad.json()).error, /couldn't text/);
 
   // Sign out ends the session
   assert.equal((await jsonReq("/api/auth/logout", "POST", {}, H)).status, 200);
@@ -487,53 +509,10 @@ test("email sign-in: invite-only, one-time codes, sessions scoped to the person'
   assert.equal((await req(`/api/admin/stats?e=${E}`, { headers: { cookie: "admin_session=" + "a".repeat(43) } })).status, 401);
 });
 
-test("sign-in: codes are rate limited per address", async () => {
+test("sign-in: codes are rate limited per number", async () => {
   const codes = [];
-  for (let i = 0; i < 4; i++) codes.push((await startLogin("flood@example.com")).status);
+  for (let i = 0; i < 4; i++) codes.push((await startLogin("+15405550199", { "cf-connecting-ip": "203.0.113.9" })).status);
   assert.deepEqual(codes, [200, 200, 200, 429]);
-});
-
-test("text sign-in: Twilio Verify sends and checks the code, only for listed numbers", async () => {
-  const E = "sms-signin";
-  const IP = { "cf-connecting-ip": "203.0.113.7" };          // its own rate-limit bucket
-  await load(SAMPLE, E);
-  const added = await (await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "(540) 555-0123", role: "owner" })).json();
-  assert.deepEqual(added.team.map((t) => t.login), ["+15405550123"]);
-  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "555-0123" })).status, 400);
-
-  // A number that isn't listed: same answer, and Twilio is never called (no texting strangers)
-  twilioCalls.length = 0;
-  const stranger = await (await startLogin("+447700900123", IP)).json();
-  assert.deepEqual([stranger.ok, stranger.channel, stranger.devCode], [true, "sms", undefined]);
-  assert.equal(twilioCalls.length, 0);
-
-  // Listed: Twilio sends the text; no code comes back to the browser
-  const sent = await (await startLogin("1-540-555-0123", IP)).json();
-  assert.deepEqual([sent.ok, sent.channel, sent.devCode], [true, "sms", undefined]);
-  assert.equal(twilioCalls.length, 1);
-  assert.equal(twilioCalls[0].path, "/v2/Services/VAtest/Verifications");
-  assert.deepEqual(twilioCalls[0].form, { To: "+15405550123", Channel: "sms" });
-  assert.equal(twilioCalls[0].auth, "Basic " + Buffer.from("ACtest:tw-secret").toString("base64"));
-
-  // Wrong code is checked with Twilio and refused; the right one signs in once
-  assert.equal((await verifyLogin("5405550123", "111111", IP)).status, 401);
-  assert.deepEqual(twilioCalls.at(-1).form, { To: "+15405550123", Code: "111111" });
-  const ok = await verifyLogin("+1 540 555 0123", "246810", IP);
-  assert.equal(ok.status, 200);
-  const body = await ok.json();
-  assert.equal(body.login, "+15405550123");
-  assert.deepEqual(body.events, [{ event: E, role: "owner" }]);
-  const cookie = ok.headers.getSetCookie().find((c) => c.startsWith("admin_session=")).split(";")[0];
-  assert.equal((await (await req(`/api/admin/whoami?e=${E}`, { headers: { cookie } })).json()).login, "+15405550123");
-  const before = twilioCalls.length;
-  assert.equal((await verifyLogin("+15405550123", "246810", IP)).status, 401);    // used up
-  assert.equal(twilioCalls.length, before);                                          // without asking Twilio
-
-  // Twilio refuses the number: a clear error, not a hang
-  await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "+15005550001" });
-  const bad = await startLogin("+15005550001", IP);
-  assert.equal(bad.status, 502);
-  assert.match((await bad.json()).error, /couldn't text/);
 });
 
 test("uploader name is sanitized", async () => {

@@ -87,15 +87,15 @@
 </head>
 <body>
   <main>
-    <!-- Sign in: a code by email or text (invite-only), or the master admin token -->
+    <!-- Sign in: a code by text (invite-only), or the master admin token -->
     <section id="signin" aria-labelledby="signin-title" hidden>
       <header><p class="caps">Admin</p><h1 id="signin-title">Sign in</h1></header>
       <form id="login-form" class="stack">
-        <div><label class="caps" for="login-id">Email or mobile number</label>
-          <input id="login-id" type="text" required autocomplete="username" autocapitalize="off" spellcheck="false"
-                 aria-describedby="login-id-hint" placeholder="you@example.com or 540 555 1234">
-          <p id="login-id-hint" class="hint">We'll send a 6-digit code. Numbers outside the US start with + and the country code.</p></div>
-        <button id="login-go" type="submit">Send me a code</button>
+        <div><label class="caps" for="login-id">Your mobile number</label>
+          <input id="login-id" type="tel" required autocomplete="tel" inputmode="tel"
+                 aria-describedby="login-id-hint" placeholder="540 555 1234">
+          <p id="login-id-hint" class="hint">We'll text you a 6-digit code. Numbers outside the US start with + and the country code.</p></div>
+        <button id="login-go" type="submit">Text me a code</button>
       </form>
       <form id="code-form" class="stack" hidden>
         <p id="code-sent" class="hint"></p>
@@ -103,7 +103,7 @@
           <input id="login-code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
         <button id="code-go" type="submit">Sign in</button>
         <div class="row">
-          <button id="code-back" type="button" class="ghost">Use a different email or number</button>
+          <button id="code-back" type="button" class="ghost">Use a different number</button>
           <button id="code-resend" type="button" class="ghost">Send a new code</button>
         </div>
       </form>
@@ -181,21 +181,17 @@
 
     <section class="block" aria-labelledby="team-title">
       <header><p class="caps">Who can sign in</p><h1 id="team-title">People</h1></header>
-      <p id="team-hint" class="hint">Everyone here signs in with a code sent by email or text.</p>
+      <p id="team-hint" class="hint">Everyone here signs in with a code sent by text.</p>
       <ul id="team-list" class="team-list" aria-label="People who can manage this event"></ul>
       <form id="team-form" class="stack team-form" hidden>
-        <div><label class="caps" for="team-login">Add someone by email or mobile number</label>
-          <input id="team-login" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false"
-                 placeholder="planner@example.com or 540 555 1234"></div>
+        <div><label class="caps" for="team-login">Add someone by mobile number</label>
+          <input id="team-login" type="tel" required autocomplete="off" inputmode="tel" placeholder="540 555 1234"></div>
         <div><label class="caps" for="team-role">Can</label>
           <select id="team-role">
             <option value="admin">Manage the event</option>
             <option value="owner">Manage the event and its people (owner)</option>
           </select></div>
         <button type="submit">Add</button>
-        <p class="hint">A mobile number works right away. For an email address on the free Cloudflare plan, also add
-          it in the Cloudflare dashboard under Email › Email Routing › Destination addresses, and ask them to click
-          the confirmation email. Until then their sign-in code can't be delivered.</p>
       </form>
       <p id="team-status" class="caps" role="status" style="text-align:center"></p>
     </section>

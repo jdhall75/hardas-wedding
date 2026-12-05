@@ -1,4 +1,4 @@
-// Admin sign-in: a 6-digit code by email or text (invite-only), or the master admin token.
+// Admin sign-in: a 6-digit code by text (invite-only), or the master admin token.
 // Sets Admin.mode/event/token (admin.html) and fires "admin:event" when the event changes.
 "use strict";
 
@@ -22,7 +22,7 @@ const Signin = (() => {
     (step === "login" ? $("login-id") : $("login-code")).focus();
   }
 
-  // ---- 1. email or phone -> code ----
+  // ---- 1. mobile number -> code ----
   async function sendCode() {
     login = $("login-id").value.trim();
     $("login-go").disabled = $("code-resend").disabled = true;
@@ -30,10 +30,7 @@ const Signin = (() => {
     try {
       const { ok, j } = await post("/api/auth/start", { login });
       if (!ok) return say(j.error || "Something went wrong. Try again.", true);
-      $("code-sent").textContent = j.channel === "sms"
-        ? `If ${login} can manage an event, we've texted it a 6-digit code. It works for 10 minutes.`
-        : `If ${login} can manage an event, we've emailed it a 6-digit code. ` +
-          "It works for 10 minutes. Check your spam folder if it doesn't arrive.";
+      $("code-sent").textContent = `If ${login} can manage an event, we've texted it a 6-digit code. It works for 10 minutes.`;
       $("login-code").value = j.devCode || "";      // local testing only
       say("");
       showStep("code");

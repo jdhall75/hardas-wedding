@@ -225,20 +225,20 @@ curl -H "Authorization: Bearer $ADMIN_TOKEN" "https://hardas.whereamisitting.app
 
 They also appear as `clientError` in Workers Logs (or `npx wrangler tail`).
 
-## Admin sign-in (email or text code)
+## Admin sign-in (code by text)
 
 The admin page is invite-only. Each event has a list of people (**People** section) who sign in
-with a 6-digit code sent to their email or phone. The `ADMIN_TOKEN` secret still works as the
+with a 6-digit code texted to their mobile number. The `ADMIN_TOKEN` secret still works as the
 master key ("Use the admin token instead"), so nobody can be locked out.
 
-**First time:** sign in with the admin token, then add yourself under **People** as an *Owner*
-(email address or mobile number). Owners can add and remove people; *admins* can run the event
-but not change the list. After that, sign in at `/admin` with your email or number. A browser
-stays signed in for 30 days (HttpOnly cookie; only a hash is stored).
+**First time:** sign in with the admin token, then add yourself under **People** as an *Owner*.
+Owners can add and remove people; *admins* can run the event but not change the list. After that,
+sign in at `/admin` with your number. A browser stays signed in for 30 days (HttpOnly cookie; only
+a hash is stored).
 
-**Codes by text (Twilio Verify).** Cloudflare can't send SMS, so texts go through Twilio Verify
-(about $0.05 per successful sign-in plus the SMS fee; Verify needs no 10DLC registration of its
-own). Twilio is only called for numbers on a list, so strangers can't run up the bill.
+**Twilio Verify setup.** Cloudflare can't send SMS, so texts go through Twilio Verify (about $0.05
+per successful sign-in plus the SMS fee; Verify needs no 10DLC registration of its own). Twilio is
+only called for numbers on a list, so strangers can't run up the bill.
 
 1. Create a Twilio account, then in the console: Verify › Services › Create, name it
    "Wedding admin", and keep the SMS channel on. Copy the Service SID (`VA…`).
@@ -248,19 +248,13 @@ own). Twilio is only called for numbers on a list, so strangers can't run up the
    npx wrangler secret put TWILIO_AUTH_TOKEN
    npx wrangler secret put TWILIO_VERIFY_SID    # VA…
    ```
-   On a Twilio trial account, texts only reach numbers you've verified in the Twilio console.
+3. Add credit to leave trial mode: on a trial account, texts only reach numbers you've verified in
+   the Twilio console.
 
 US numbers can be typed any way (`540-555-1234`, `(540) 555 1234`); others need `+` and the country code.
 
-**Codes by email (Cloudflare Email Service, free plan).**
-
-1. Dashboard › whereamisitting.app › Email › Email Sending: onboard the domain (adds DNS records).
-   The sender is `EMAIL_FROM` in `wrangler.toml`.
-2. On the free plan mail only goes to *verified* addresses: for each person, add their address under
-   Email › Email Routing › Destination addresses and have them click the confirmation email.
-
-**Limits:** a code works for 10 minutes and 5 tries; 3 codes per email/number per 15 minutes; 10 per
+**Limits:** a code works for 10 minutes and 5 tries; 3 codes per number per 15 minutes; 10 per
 network per hour. Removing someone signs them out of that event at once.
 
-**Local dev:** `wrangler dev --var DEV_CODE_ECHO:1` returns the code in the response (localhost only)
-when no email or Twilio is configured, and the sign-in form fills it in for you.
+**Local dev:** without the Twilio secrets, `wrangler dev --var DEV_CODE_ECHO:1` makes the code itself
+and returns it in the response (localhost only); the sign-in form fills it in for you.

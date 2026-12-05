@@ -1,15 +1,14 @@
 /**
- * Admin sign-in (invite-only) with a one-time code sent by email or text message.
+ * Admin sign-in (invite-only) with a one-time code sent by text message.
  *
- * A "login" is a lowercased email address or an E.164 phone number (+15405551234).
+ * A "login" is a mobile number in E.164 form (+15405551234).
  *
- *   POST /api/auth/start   {login}        -> sends a 6-digit code if the login is on any event's admin
+ *   POST /api/auth/start   {login}        -> texts a 6-digit code if the number is on any event's admin
  *                                           list. Same answer either way (no probing who's listed).
  *   POST /api/auth/verify  {login, code}  -> sets the session cookie; returns the user's events
  *   GET  /api/auth/me                     -> who's signed in, and their events
  *   POST /api/auth/logout                 -> ends this browser's session
  *
- * Email goes out through the Cloudflare Email Service binding (env.EMAIL).
  * Texts go through Twilio Verify, which makes, sends and checks the code itself; we only call it for
  * listed numbers, so strangers can't run up the bill. Secrets: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
  * TWILIO_VERIFY_SID.
@@ -23,32 +22,25 @@ export const CODES_PER_LOGIN = 3;          // per 15 minutes
 export const CODES_PER_IP = 10;            // per hour
 export const SESSION_TTL_MS = 30 * 86400e3;
 export const COOKIE = "admin_session";
-const EMAIL_RE = /^[^\s@<>()",;:]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
 const TWILIO_LIVE = "twilio";              // login_codes.code_hash while Twilio holds a live code
 
 /**
- * An email address (lowercased) or a phone number in E.164 form, else null.
- * Phone numbers: "+<country><number>", or a 10-digit US number (with or without a leading 1).
+ * A mobile number in E.164 form, else null:
+ * "+<country><number>", or a 10-digit US number (with or without a leading 1).
  */
 export function normalizeLogin(value) {
-  const v = String(value ?? "").trim();
-  if (v.includes("@")) {
-    const e = v.toLowerCase();
-    return EMAIL_RE.test(e) && e.length <= 254 ? e : null;
-  }
-  const p = v.replace(/[\s().-]/g, "");
+  const p = String(value ?? "").trim().replace(/[\s().-]/g, "");
   if (/^\+[1-9]\d{7,14}$/.test(p)) return p;
   if (/^[2-9]\d{9}$/.test(p)) return `+1${p}`;
   if (/^1[2-9]\d{9}$/.test(p)) return `+${p}`;
   return null;
 }
-export const isPhone = (login) => typeof login === "string" && login.startsWith("+");
 
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha256 = async (s) => hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 
-/** Keyed hash of an emailed code: a leaked table doesn't reveal codes (the key is the ADMIN_TOKEN secret). */
+/** Keyed hash of a locally made code (local dev without Twilio only): a leaked table doesn't reveal codes (the key is the ADMIN_TOKEN secret). */
 async function codeHash(env, login, code) {
   const key = await crypto.subtle.importKey("raw", enc.encode(`login-code:${env.ADMIN_TOKEN || ""}`),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -80,7 +72,7 @@ function sessionCookie(url, token, maxAgeSec) {
   return `${COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSec}${secure}`;
 }
 
-/** The signed-in login (email or phone) for this request, or null. */
+/** The signed-in mobile number for this request, or null. */
 export async function sessionLogin(request, db) {
   const token = cookieValue(request, COOKIE);
   if (!token || !/^[A-Za-z0-9_-]{40,64}$/.test(token)) return null;
@@ -103,19 +95,6 @@ export async function eventsFor(db, login) {
 export async function roleFor(db, login, event) {
   const row = await db.prepare("SELECT role FROM admins WHERE login = ?1 AND event = ?2").bind(login, event).first();
   return row?.role ?? null;
-}
-
-function codeEmail(code, origin) {
-  const site = new URL(origin).host;
-  return {
-    subject: `${code} is your sign-in code`,
-    text: `Your sign-in code for the wedding admin page (${site}) is:\n\n    ${code}\n\n` +
-          "It works for 10 minutes. If you didn't ask for it, you can ignore this email.\n",
-    html: `<div style="font-family:Georgia,serif;color:#1f3324;max-width:28rem">
-      <p>Your sign-in code for the wedding admin page (${site}) is:</p>
-      <p style="font-size:32px;letter-spacing:6px;font-weight:bold;margin:16px 0">${code}</p>
-      <p>It works for 10 minutes. If you didn't ask for it, you can ignore this email.</p></div>`,
-  };
 }
 
 // ---- Twilio Verify ----------------------------------------------------------------------------
@@ -151,11 +130,8 @@ export async function handleAuth(request, env, url, json) {
       if (!sameOrigin(request)) return json({ error: "bad origin" }, 403);
       const body = await request.json().catch(() => null);
       const login = normalizeLogin(body?.login);
-      if (!login) return json({ error: "Enter an email address or a mobile number." }, 400);
-      const sms = isPhone(login);
-      const sent = { ok: true, channel: sms ? "sms" : "email",
-        message: sms ? "If that number can manage an event, a code is on its way by text."
-                     : "If that address can manage an event, a code is on its way." };
+      if (!login) return json({ error: "Enter a mobile number. Numbers outside the US start with + and the country code." }, 400);
+      const sent = { ok: true, message: "If that number can manage an event, a code is on its way by text." };
 
       // Rate limits (counted on every request, listed or not, so they reveal nothing)
       const perLogin = await db.prepare("SELECT COUNT(*) AS n FROM login_codes WHERE login = ?1 AND created_at > ?2")
@@ -167,45 +143,28 @@ export async function handleAuth(request, env, url, json) {
       }
 
       const listed = (await eventsFor(db, login)).length > 0;
-      // Texts go through Twilio when it's set up; in local dev without it, fall back to our own code
-      const viaTwilio = sms && listed && twilioReady(env);
-      const code = viaTwilio ? null : sixDigits();
+      const viaTwilio = listed && twilioReady(env);
+      if (listed && !viaTwilio && !devEcho) {
+        console.error("auth: TWILIO_* secrets not configured");
+        return json({ error: "Sign-in by text isn't set up yet. Use the admin token." }, 503);
+      }
+      // Local dev without Twilio: make our own code and hand it back (localhost only)
+      const code = listed && !viaTwilio ? sixDigits() : null;
       const stored = !listed ? null : viaTwilio ? TWILIO_LIVE : await codeHash(env, login, code);
-      // Older codes for this login stop working when a new one is sent
+      // Older codes for this number stop working when a new one is sent
       await db.batch([
         db.prepare("UPDATE login_codes SET code_hash = NULL WHERE login = ?1").bind(login),
-        db.prepare("INSERT INTO login_codes (login, channel, code_hash, created_at, expires_at, ip) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
-          .bind(login, sms ? "sms" : "email", stored, now, now + CODE_TTL_MS, ip),
+        db.prepare("INSERT INTO login_codes (login, channel, code_hash, created_at, expires_at, ip) VALUES (?1, 'sms', ?2, ?3, ?4, ?5)")
+          .bind(login, stored, now, now + CODE_TTL_MS, ip),
       ]);
       if (!listed) return json(sent);
+      if (!viaTwilio) return json({ ...sent, devCode: code });
 
-      if (viaTwilio) {
-        const r = await twilio(env, request, "Verifications", { To: login, Channel: "sms" });
-        if (!r.ok) {
-          // 60200 invalid number, 60203 too many sends to this number, 60410 number blocked for fraud
-          console.error(JSON.stringify({ authSmsError: r.j?.code || r.status, to: login.slice(0, -4) + "****" }));
-          return json({ error: "We couldn't text that number. Check it, or use the admin token." }, 502);
-        }
-        return json(sent);
-      }
-
-      // Local testing only: wrangler dev can't deliver mail or texts, so hand the code back
-      if (devEcho) return json({ ...sent, devCode: code });
-
-      if (sms) {
-        console.error("auth: TWILIO_* secrets not configured");
-        return json({ error: "Sign-in by text isn't set up yet. Use your email or the admin token." }, 503);
-      }
-      if (!env.EMAIL || !env.EMAIL_FROM) {
-        console.error("auth: EMAIL binding or EMAIL_FROM not configured");
-        return json({ error: "Sign-in by email isn't set up yet. Use the admin token." }, 503);
-      }
-      try {
-        await env.EMAIL.send({ to: login, from: { email: env.EMAIL_FROM, name: "Wedding admin" }, ...codeEmail(code, url.origin) });
-      } catch (err) {
-        // E_RECIPIENT_PLAN_RESTRICTED: on the free plan the address must be verified in Email Routing
-        console.error(JSON.stringify({ authEmailError: err?.code || String(err), to: login }));
-        return json({ error: "We couldn't send the email. Ask the event owner to check this address is verified in Cloudflare." }, 502);
+      const r = await twilio(env, request, "Verifications", { To: login, Channel: "sms" });
+      if (!r.ok) {
+        // 60200 invalid number, 60203 too many sends to this number, 60410 number blocked for fraud
+        console.error(JSON.stringify({ authSmsError: r.j?.code || r.status, to: login.slice(0, -4) + "****" }));
+        return json({ error: "We couldn't text that number. Check it, or use the admin token." }, 502);
       }
       return json(sent);
     }
