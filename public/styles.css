@@ -249,3 +249,11 @@ body[data-mode="photos"] .panel-intro { padding-bottom: 1.5rem; }
 .panel-body { padding: 1.5rem 1.25rem; }
 @media (max-width: 520px) { .panel-body { padding: 1.25rem .9rem; } }
 .panel-head header { margin: 0; }
+
+/* short messages that sit over the art (gallery: empty / locked / closed) */
+.panel.panel-note {
+  max-width: 32rem; margin: 0 auto 1.25rem; padding: 1.1rem 1.25rem;
+  background: rgba(255, 253, 248, .9);
+  text-align: center; line-height: 1.45;
+  color: var(--forest-ink);
+}
