@@ -1,6 +1,7 @@
 // Admin photos: the shared gallery (gallery.js) wired to R2.
 // Tap a photo to see it full size; tap the circle to select. Download the selection
-// as one zip, hide it from the guest gallery, or delete it (two taps).
+// as one zip (a folder per album), move it to another function's album, hide it from the
+// guest gallery, or delete it (two taps).
 // Uses $, call, ev, auth and show from admin.html, and Schedule from admin-functions.js.
 "use strict";
 
@@ -8,8 +9,11 @@
   const { plural } = Gallery;
   const grid = $("grid"), bar = $("bar"), selCount = $("sel-count");
   const dlBtn = $("a-download"), delBtn = $("a-delete"), allBtn = $("sel-all"), clearBtn = $("a-clear"), hideBtn = $("a-hide");
-  const fnSel = $("photo-fn");
-  let cursor = null;
+  const fnSel = $("photo-fn"), albumSel = $("a-album");
+  let cursor = null, loaded = false;                  // loaded: "Show photos" has been pressed
+  const fnName = (id) => Schedule.fns.find((f) => f.id === id)?.name || "";
+  const albumOf = (p) => fnName(p.function) || "Unsorted";
+  const folderOf = (p) => (Schedule.fns.length ? albumOf(p).replace(/[\\/:*?"<>|]+/g, "-") : "");
 
   const timeOf = (p) => new Date(p.takenAt || p.uploaded);
   const hhmm = (p) => timeOf(p).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -39,7 +43,7 @@
     isDone: (p) => p.hidden,                        // dimmed: guests don't see it
     loadThumb: async (p) => URL.createObjectURL(await thumbBlob(p)),
     loadFull: (p) => photoBlob(p.key),
-    viewerStatus: (p) => [flagsLong(p), SOURCE[p.source]].filter(Boolean).join(". "),
+    viewerStatus: (p) => [Schedule.fns.length && `Album: ${albumOf(p)}`, flagsLong(p), SOURCE[p.source]].filter(Boolean).join(". "),
     actions: [
       { id: "v-hide", text: (p) => (p.hidden ? "Show to guests" : "Hide"),
         aria: (p) => (p.hidden ? "Show this photo in the guest gallery" : "Hide this photo from the guest gallery"),
@@ -64,7 +68,8 @@
     if (p.private) return "Sent just for the couple: not in the guest gallery";
     return p.hidden ? "Hidden from the guest gallery" : "";
   }
-  const labelOf = (p) => `${flags(p) ? flags(p) + " photo" : "Photo"}${p.uploader ? ` by ${p.uploader}` : ""}, taken at ${hhmm(p)}`;
+  const labelOf = (p) => `${flags(p) ? flags(p) + " photo" : "Photo"}${p.uploader ? ` by ${p.uploader}` : ""}, taken at ${hhmm(p)}` +
+    (Schedule.fns.length ? (fnName(p.function) ? `, in the ${fnName(p.function)} album` : ", unsorted") : "");
 
   // ---- paging ------------------------------------------------------------------------------
   const setStatus = (extra = "") => ($("photo-status").textContent =
@@ -72,9 +77,10 @@
 
   async function page(reset) {
     if (reset) { cursor = null; for (const p of g.items.values()) forget(p); g.clear(); }
-    const f = fnSel.value;
+    const f = fnSel.value;                              // "0" all, an id, or "none" for Unsorted
     const j = await call("GET", "photos", undefined, cursor, f !== "0" ? { f } : {});
     if (!j) return;
+    loaded = true;
     for (const p of j.photos) g.add(p.key, { ...p, label: labelOf(p) });
     g.render(grid, j.photos.map((p) => p.key));
     cursor = j.cursor;
@@ -86,17 +92,21 @@
   $("load-photos").addEventListener("click", () => page(true));
   $("more").addEventListener("click", () => page(false));
   document.addEventListener("admin:event", () => {
-    cursor = null;
+    cursor = null; loaded = false;
     for (const p of g.items.values()) forget(p);
     g.clear();
     $("more").hidden = true; $("photo-tools").hidden = true; $("photo-status").textContent = "";
     updateBar();
   });
-  fnSel.addEventListener("change", () => { if (g.items.size || cursor) page(true); });
+  fnSel.addEventListener("change", () => { if (loaded) page(true); });
   Schedule.onChange((fns) => {
     const keep = fnSel.value;
-    fnSel.replaceChildren(new Option("All functions", "0"), ...fns.map((f) => new Option(f.name, String(f.id))));
-    fnSel.value = fns.some((f) => String(f.id) === keep) ? keep : "0";
+    fnSel.replaceChildren(new Option("All albums", "0"), ...fns.map((f) => new Option(f.name, String(f.id))),
+      ...(fns.length ? [new Option("Unsorted (between functions)", "none")] : []));
+    fnSel.value = [...fnSel.options].some((o) => o.value === keep) ? keep : "0";
+    albumSel.replaceChildren(new Option("Choose…", ""), ...fns.map((f) => new Option(f.name, String(f.id))),
+      new Option("By time taken (automatic)", "0"));
+    $("bar-album").hidden = fns.length === 0;
   });
 
   allBtn.addEventListener("click", () => {
@@ -119,7 +129,7 @@
     bar.hidden = all === 0;
     document.body.classList.toggle("has-bar", all > 0);
     selCount.textContent = n ? `${plural(n, "photo")} selected` : "Nothing selected";
-    dlBtn.disabled = delBtn.disabled = clearBtn.disabled = n === 0;
+    dlBtn.disabled = delBtn.disabled = clearBtn.disabled = albumSel.disabled = n === 0;
     const sel = [...g.selected].map((k) => g.get(k)).filter((p) => p && !p.private);
     hideBtn.disabled = sel.length === 0;
     hideBtn.textContent = sel.length && sel.every((p) => p.hidden) ? "Show to guests" : "Hide";
@@ -141,6 +151,41 @@
     updateBar();
     g.announce(`${plural(keys.length, "photo")} ${hidden ? "hidden from" : "shown in"} the guest gallery.`);
   }
+
+  // ---- albums: file photos under a function, or back to "by time taken" ----------------------
+  async function moveTo(keys, f) {
+    const moved = new Map();
+    for (let i = 0; i < keys.length; i += 500) {
+      const r = await fetch(`/api/admin/photos/album?e=${encodeURIComponent(ev())}`, {
+        method: "POST", headers: { ...auth(), "content-type": "application/json" },
+        body: JSON.stringify({ keys: keys.slice(i, i + 500), f }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      for (const p of j.photos) moved.set(p.key, p);
+    }
+    const viewing = fnSel.value === "none" ? null : Number(fnSel.value);   // 0 = all albums
+    let gone = 0;
+    for (const k of keys) {
+      const p = g.get(k), m = moved.get(k);
+      if (!p || !m) continue;
+      p.function = m.function; p.filed = m.filed; p.label = labelOf(p);
+      if (viewing !== 0 && p.function !== viewing) { forget(g.remove(k)); gone++; } else g.paint(k);
+    }
+    setStatus();
+    updateBar();
+    const where = f ? `the ${fnName(f)} album` : "the album for the time each was taken (or Unsorted)";
+    g.announce(`${plural(keys.length, "photo")} moved to ${where}.${gone ? " They're no longer in this view." : ""}`);
+  }
+  albumSel.addEventListener("change", async () => {
+    const v = albumSel.value;
+    albumSel.value = "";
+    const keys = selectedKeys();
+    if (v === "" || !keys.length) return;
+    albumSel.disabled = true;
+    try { await moveTo(keys, Number(v)); }
+    catch (err) { show(false, `Couldn't move those: ${err.message}`); updateBar(); }
+  });
 
   hideBtn.addEventListener("click", async () => {
     const sel = selectedKeys().filter((k) => !g.get(k)?.private);
@@ -207,7 +252,7 @@
     async function worker() {                          // 4 downloads at a time
       while (next < keys.length) {
         const i = next++, p = g.get(keys[i]);
-        files[i] = { name: fileName(p, used), date: timeOf(p), data: new Uint8Array(await (await photoBlob(p.key, false)).arrayBuffer()) };
+        files[i] = { name: [folderOf(p), fileName(p, used)].filter(Boolean).join("/"), date: timeOf(p), data: new Uint8Array(await (await photoBlob(p.key, false)).arrayBuffer()) };
         selCount.textContent = `Preparing zip: ${++done} of ${keys.length}`;
       }
     }
@@ -243,8 +288,9 @@
       for (const p of j.photos) {
         const name = fileName(p, used);
         try {
-          await dir.getFileHandle(name).catch(async () => {
-            const fh = await dir.getFileHandle(name, { create: true });
+          const sub = folderOf(p) ? await dir.getDirectoryHandle(folderOf(p), { create: true }) : dir;
+          await sub.getFileHandle(name).catch(async () => {
+            const fh = await sub.getFileHandle(name, { create: true });
             const w = await fh.createWritable();
             await w.write(await photoBlob(p.key, false)); await w.close();
           });

@@ -115,6 +115,7 @@ $("files").addEventListener("change", async (e) => {
     g.render(phGrid, [key]);
     try {
       it.hash = await Photos.fileHash(file);
+      it.takenAt = (await Exif.fromFile(file)) ?? it.takenAt;   // when it was taken, for its album
       const bmp = await createImageBitmap(file);
       g.setThumb(key, URL.createObjectURL(await toJpeg(bmp, THUMB, 0.75)));
       bmp.close?.();
@@ -199,7 +200,7 @@ sendBtn.addEventListener("click", async () => {
     g.paint(key);
   }
   announce(`Sending ${plural(galleryIds.length + library.length, "photo")} to Deanna and Rohan.`);
-  await Photos.send({ galleryIds, library, justCouple: $("just-couple").checked });
+  await Photos.send({ galleryIds, library, justCouple: $("just-couple").checked, album: Number($("album").value) || 0 });
   updateBar();
 });
 
@@ -277,6 +278,18 @@ async function refreshPending() {
   lastPending = n;
 }
 
+// ---- album picker: for photos sent after the fact (or without a capture date) -----------
+async function loadAlbums() {
+  try {
+    const r = await fetch(`/api/event?e=${encodeURIComponent(Photos.EVENT)}`, { headers: { "x-guest-token": Photos.TOKEN } });
+    if (!r.ok) return;
+    const started = (await r.json()).functions.filter((f) => f.startsAt <= Date.now() + 3600e3);
+    if (!started.length) return;
+    $("album").append(...started.map((f) => new Option(f.name, String(f.id))));
+    $("album-field").hidden = false;
+  } catch { /* offline: photos go by when they were taken */ }
+}
+
 // ---- boot ----------------------------------------------------------------------------------------
 (function boot() {
   if (!Photos.EVENT || !Photos.TOKEN) { $("locked").hidden = false; return; }
@@ -286,6 +299,7 @@ async function refreshPending() {
   name.addEventListener("input", () => Photos.setUploader(name.value));
   NameCombo.attach(name, { event: Photos.EVENT, token: Photos.TOKEN, onPick: (v) => Photos.setUploader(v) });
   $("app").hidden = false;
+  loadAlbums();
   loadGallery().then(() => {
     const first = evGrid.querySelector(".tile");
     if (location.hash === "#latest" && first) g.open(first.dataset.key);

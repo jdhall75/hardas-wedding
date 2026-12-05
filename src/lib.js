@@ -261,7 +261,35 @@ export function parseFunctionInput(body) {
   const errors = [];
   if (!name) errors.push("name is required");
   if (!Number.isFinite(t) || t < Date.UTC(2020, 0) || t > Date.UTC(2100, 0)) errors.push("a valid start date and time is required");
-  return { errors, value: { name, startsAt: t, seating: body?.seating ? 1 : 0 } };
+  // Optional end: blank means the default window (DEFAULT_FUNCTION_HOURS)
+  let endsAt = null;
+  const e = body?.endsAt;
+  if (e !== undefined && e !== null && e !== "") {
+    endsAt = typeof e === "number" ? e : Date.parse(e);
+    if (!Number.isFinite(endsAt) || endsAt <= t) errors.push("the end must be after the start");
+    else if (endsAt - t > 48 * 3600e3) errors.push("a function can run at most 48 hours");
+  }
+  return { errors, value: { name, startsAt: t, endsAt, seating: body?.seating ? 1 : 0 } };
+}
+
+/** How long a function's photo window lasts when no end time is set. */
+export const DEFAULT_FUNCTION_HOURS = 6;
+
+/** [from, to) in ms: a function's photo window. From its start to its end (default
+ *  DEFAULT_FUNCTION_HOURS later), cut short if the next function starts first. fns sorted by startsAt. */
+export function functionWindow(fns, i) {
+  const f = fns[i];
+  const end = f.endsAt ?? f.startsAt + DEFAULT_FUNCTION_HOURS * 3600e3;
+  return { from: f.startsAt, to: i + 1 < fns.length ? Math.min(end, fns[i + 1].startsAt) : end };
+}
+
+/** The function whose photo window holds moment t, or null (an Unsorted photo). */
+export function functionTaken(fns, t) {
+  for (let i = fns.length - 1; i >= 0; i--) {
+    const w = functionWindow(fns, i);
+    if (t >= w.from && t < w.to) return fns[i];
+  }
+  return null;
 }
 
 /** Which function a moment belongs to: the last one that started at or before it
@@ -273,11 +301,10 @@ export function functionAt(fns, t) {
   return cur;
 }
 
-/** [from, to) in ms for one function's photos: from its start to the next one's. */
+/** [from, to) in ms for one function's photos (see functionWindow), or null if unknown. */
 export function functionRange(fns, id) {
   const i = fns.findIndex((f) => f.id === id);
-  if (i < 0) return null;
-  return { from: i === 0 ? 0 : fns[i].startsAt, to: i + 1 < fns.length ? fns[i + 1].startsAt : 8.64e15 };
+  return i < 0 ? null : functionWindow(fns, i);
 }
 
 /** Small preview stored next to each photo: <event>/t/<same name>. */

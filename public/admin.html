@@ -33,7 +33,10 @@
                     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     body.has-bar main { padding-bottom: 9rem; }
     #bar .bar-buttons { grid-template-columns: 1fr 1fr 1fr 1.4fr; }
-    @media (max-width: 520px) { #bar .bar-buttons { grid-template-columns: 1fr 1fr; } body.has-bar main { padding-bottom: 13rem; } }
+    @media (max-width: 520px) { #bar .bar-buttons { grid-template-columns: 1fr 1fr; } body.has-bar main { padding-bottom: 17rem; } }
+    .bar-album { display: flex; align-items: center; justify-content: center; gap: .6rem; max-width: 44rem; margin: 0 auto .5rem; }
+    .bar-album label { margin: 0; font-size: 1.05rem; color: var(--forest-ink); white-space: nowrap; }
+    .bar-album select { flex: 1; max-width: 22rem; min-height: 44px; font: inherit; font-size: 1.05rem; }
     .tile .status[data-flag] { background: #6b2a2a; color: #fff; }
     section.block { margin-top: 2.5rem; }
     section.block > header { text-align: center; }
@@ -165,7 +168,7 @@
     <section class="block" aria-labelledby="fn-title">
       <header><p class="caps">Schedule</p><h1 id="fn-title">Functions</h1></header>
       <p class="hint">Add each function of the wedding. The guest page follows the schedule: seat search during
-        functions with seating, photos the rest of the time. Photos are grouped by the function they were taken at.
+        functions with seating, photos the rest of the time. Photos are filed in an album for the function they were taken at. You can move them to another album.
         Times are in this device's time zone.</p>
       <div class="row"><button id="fn-load" type="button" class="ghost">Load schedule</button></div>
       <p id="fn-status" class="caps" role="status" style="text-align:center"></p>
@@ -177,6 +180,9 @@
             <input id="fn-name" required maxlength="60" placeholder="Sangeet"></div>
           <div><label class="caps" for="fn-start">Starts</label>
             <input id="fn-start" type="datetime-local" required></div>
+          <div><label class="caps" for="fn-end">Ends (optional)</label>
+            <input id="fn-end" type="datetime-local" aria-describedby="fn-end-hint">
+            <p id="fn-end-hint" class="hint">Leave blank for 6 hours. Photos taken between functions go to Unsorted, where you can move them into an album.</p></div>
           <div class="switch-row"><input id="fn-seating" type="checkbox" role="switch">
             <label for="fn-seating">Guests have assigned seats</label></div>
           <div class="row">
@@ -212,7 +218,7 @@
         <button id="save-all" type="button" class="ghost">Save all to a folder…</button>
       </div>
       <div class="photo-filter"><label class="caps" for="photo-fn">Show</label>
-        <select id="photo-fn"><option value="0">All functions</option></select></div>
+        <select id="photo-fn"><option value="0">All albums</option></select></div>
       <p id="photo-status" class="caps" role="status"></p>
       <div id="photo-tools" class="photo-tools" hidden>
         <p>Tap a photo to see it. Tap the circle to select.</p>
@@ -227,6 +233,10 @@
 
   <div id="bar" class="action-bar" role="region" aria-label="Selected photos" hidden>
     <p id="sel-count" class="sel-count">Nothing selected</p>
+    <div class="bar-album" id="bar-album" hidden>
+      <label for="a-album">Move to album</label>
+      <select id="a-album" disabled><option value="">Choose…</option></select>
+    </div>
     <div class="bar-buttons">
       <button id="a-delete" class="secondary" type="button" disabled>Delete</button>
       <button id="a-clear" class="secondary" type="button" disabled>Clear</button>

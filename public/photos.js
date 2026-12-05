@@ -122,19 +122,19 @@ const Photos = (() => {
 
   // ---- send queue ------------------------------------------------------------------
   /** Queue event-camera photos (by gallery id) and/or library photos ({blob, hash, takenAt}).
-   *  justCouple: kept out of the guest gallery. */
-  async function send({ galleryIds = [], library = [], justCouple = false }) {
+   *  justCouple: kept out of the guest gallery. album: a function id the guest picked (0 = by time). */
+  async function send({ galleryIds = [], library = [], justCouple = false, album = 0 }) {
     const priv = justCouple ? 1 : 0;
     const queued = await queuedGalleryIds();
     for (const id of galleryIds) {
       if (queued.has(id)) continue;
       const row = await galleryGet(id);
       if (!row || row.sentAt) continue;
-      await done((await os("queue", "readwrite")).add({ event: EVENT, galleryId: id, takenAt: row.takenAt, camera: row.camera, priv }));
+      await done((await os("queue", "readwrite")).add({ event: EVENT, galleryId: id, takenAt: row.takenAt, camera: row.camera, priv, album }));
     }
     for (const item of library) {
       // bytes first: an await between opening the store and add() would close the transaction
-      const row = await toBytes({ event: EVENT, blob: item.blob, hash: item.hash, takenAt: item.takenAt, camera: "library", ref: item.ref, priv });
+      const row = await toBytes({ event: EVENT, blob: item.blob, hash: item.hash, takenAt: item.takenAt, camera: "library", ref: item.ref, priv, album });
       await done((await os("queue", "readwrite")).add(row));
     }
     emit("change");
@@ -185,6 +185,7 @@ const Photos = (() => {
               "x-taken-at": String(item.takenAt || Date.now()),
               "x-camera": item.camera || "environment",
               "x-private": item.priv ? "1" : "0",
+              ...(item.album ? { "x-function": String(item.album) } : {}),
             },
             body,
           });

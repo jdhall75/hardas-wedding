@@ -179,7 +179,24 @@ started (or the first, before anything starts). If it has seating, guests see se
 for that function's list; if not, they see the camera, share and gallery links. With no
 functions at all, the page always shows seat search (the original behaviour).
 
-Photos belong to the function that was on when they were taken.
+### Photo albums
+
+Each function is a photo album. A function can also have an optional **end** time; left
+blank, its photo window is 6 hours (or until the next function starts, if that's sooner).
+A photo goes in an album one of three ways:
+
+1. **By time taken (automatic).** The phone's clock for event-camera photos; the EXIF
+   capture date for photos picked from the phone's library (falling back to the file's
+   date). Photos taken outside every window (overnight, before the first function, after
+   the last) are **Unsorted**.
+2. **The guest picks it.** The share page asks *Which event are these from?* (default:
+   go by when each was taken), for people sending photos that night or days later.
+3. **Admin moves it.** In the photo panel, *Show: Unsorted* lists the stragglers; select
+   photos and use *Move to album*. *By time taken (automatic)* undoes a move.
+
+Albums are an index in D1 (`photos.function_id`); the files in R2 don't move. Deleting a
+function sends its hand-filed photos back to automatic. Zip downloads and *Save all to a
+folder* put each album in its own folder.
 
 ## Guest gallery (`/gallery`)
 

@@ -16,6 +16,7 @@
   <script src="/photos.js" defer></script>
   <script src="/name-combo.js" defer></script>
   <script src="/gallery.js" defer></script>
+  <script src="/exif.js" defer></script>
   <script src="/share.js" defer></script>
   <script src="/sw-update.js" defer></script>
 </head>
@@ -76,6 +77,14 @@
         <input id="files" class="sr-only" type="file" accept="image/*" multiple>
         <ul id="ph-grid" class="grid" role="list"></ul>
       </section>
+
+      <div class="name-field" id="album-field" hidden>
+        <label for="album" class="caps">Which event are these from?</label>
+        <select id="album" aria-describedby="album-hint">
+          <option value="">Go by when each was taken</option>
+        </select>
+        <p id="album-hint" class="album-hint">Sending later, or from another phone? Pick the event so your photos land in the right album.</p>
+      </div>
 
       <div class="name-field">
         <label for="uploader" class="caps">Your name <span class="opt">(optional)</span></label>

@@ -32,13 +32,14 @@
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
  *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
  *   GET  /api/admin/functions?e=            -> schedule (+ guest counts)
- *   POST /api/admin/functions?e=            -> add {name, startsAt, seating}
+ *   POST /api/admin/functions?e=            -> add {name, startsAt, endsAt?, seating}
  *   PUT  /api/admin/function?e=&id=         -> edit
  *   DELETE /api/admin/function?e=&id=       -> remove (and its seating list)
- *   GET  /api/admin/photos?e=&f=&cursor=    -> newest-first page of photos (incl. hidden/private)
+ *   GET  /api/admin/photos?e=&f=&cursor=    -> newest-first page of photos (incl. hidden/private); f=none: Unsorted
  *   GET or DELETE /api/admin/photo?e=&key=  -> one photo (download / remove); GET &size=t for the preview
  *   POST /api/admin/photos/delete?e=        -> {keys:[...]} bulk delete
  *   POST /api/admin/photos/hide?e=          -> {keys:[...], hidden:true|false}
+ *   POST /api/admin/photos/album?e=         -> {keys:[...], f} file photos under function f (0 = by time taken)
  *
  * Static files in ./public are served by the assets binding; only /api/* reaches
  * this code (run_worker_first in wrangler.toml).
@@ -49,7 +50,7 @@ import {
   normalizeName, normalizeEvent, parseGuestCsv, buildSearchSql,
   newGuestToken, safeEqual, guestUrl,
   MAX_PHOTO_BYTES, PHOTO_PAGE_SIZE, isJpeg, photoKey, cleanUploader, isEventPhotoKey, buildManifest,
-  MAX_FUNCTIONS, GALLERY_OPEN_DAYS, parseFunctionInput, functionRange, thumbKeyFor,
+  MAX_FUNCTIONS, GALLERY_OPEN_DAYS, parseFunctionInput, functionRange, functionWindow, functionTaken, thumbKeyFor,
 } from "./lib.js";
 import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeLogin } from "./auth.js";
 
@@ -120,9 +121,9 @@ function checkAdmin(request, env) {
 
 async function listFunctions(db, event) {
   const { results } = await db
-    .prepare("SELECT id, name, starts_at, seating FROM functions WHERE event = ?1 ORDER BY starts_at, id")
+    .prepare("SELECT id, name, starts_at, ends_at, seating FROM functions WHERE event = ?1 ORDER BY starts_at, id")
     .bind(event).all();
-  return results.map((r) => ({ id: r.id, name: r.name, startsAt: r.starts_at, seating: !!r.seating }));
+  return results.map((r) => ({ id: r.id, name: r.name, startsAt: r.starts_at, endsAt: r.ends_at ?? null, seating: !!r.seating }));
 }
 
 /** Guest gallery closes this many days after the last function starts (open if no schedule). */
@@ -135,15 +136,15 @@ async function saveFunction(request, db, event, id) {
   const { errors, value } = parseFunctionInput(await request.json().catch(() => null));
   if (errors.length) return json({ error: errors.join("; ") }, 400);
   if (id) {
-    const r = await db.prepare("UPDATE functions SET name = ?3, starts_at = ?4, seating = ?5 WHERE event = ?1 AND id = ?2")
-      .bind(event, id, value.name, value.startsAt, value.seating).run();
+    const r = await db.prepare("UPDATE functions SET name = ?3, starts_at = ?4, seating = ?5, ends_at = ?6 WHERE event = ?1 AND id = ?2")
+      .bind(event, id, value.name, value.startsAt, value.seating, value.endsAt).run();
     if (!r.meta.changes) return json({ error: "function not found" }, 404);
   } else {
     const n = (await db.prepare("SELECT COUNT(*) AS n FROM functions WHERE event = ?1").bind(event).first()).n;
     if (n >= MAX_FUNCTIONS) return json({ error: `at most ${MAX_FUNCTIONS} functions` }, 400);
     await db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()).run();
-    const r = await db.prepare("INSERT INTO functions (event, name, starts_at, seating) VALUES (?1, ?2, ?3, ?4)")
-      .bind(event, value.name, value.startsAt, value.seating).run();
+    const r = await db.prepare("INSERT INTO functions (event, name, starts_at, seating, ends_at) VALUES (?1, ?2, ?3, ?4, ?5)")
+      .bind(event, value.name, value.startsAt, value.seating, value.endsAt).run();
     id = r.meta.last_row_id;
   }
   return json({ ok: true, id, functions: await adminFunctions(db, event) });
@@ -288,16 +289,20 @@ async function uploadPhoto(request, env, event) {
   const uploader = cleanUploader(request.headers.get("x-uploader"));
   const source = { user: "front", library: "library" }[request.headers.get("x-camera")] || "back";
   const isPrivate = request.headers.get("x-private") === "1" ? 1 : 0;
+  // The guest can say which function their photos are from; otherwise it follows the time taken
+  let album = intParam(request.headers.get("x-function"));
+  if (album && !(await env.DB.prepare("SELECT 1 FROM functions WHERE event = ?1 AND id = ?2").bind(event, album).first())) album = null;
 
   await env.PHOTOS.put(key, bytes, {
     httpMetadata: { contentType: "image/jpeg" },
-    customMetadata: { uploader, takenAt: new Date(takenAt).toISOString(), camera: source, private: String(isPrivate) },
+    customMetadata: { uploader, takenAt: new Date(takenAt).toISOString(), camera: source, private: String(isPrivate),
+                      ...(album ? { function: String(album) } : {}) },
   });
   if (thumb) await env.PHOTOS.put(thumbKeyFor(key), thumb, { httpMetadata: { contentType: "image/jpeg" } });
   await env.DB.prepare(
-    "INSERT INTO photos (key, event, thumb_key, taken_at, uploaded_at, bytes, uploader, source, private) " +
-    "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-  ).bind(key, event, thumb ? thumbKeyFor(key) : null, takenAt, now, bytes.length, uploader || null, source, isPrivate).run();
+    "INSERT INTO photos (key, event, thumb_key, taken_at, uploaded_at, bytes, uploader, source, private, function_id) " +
+    "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+  ).bind(key, event, thumb ? thumbKeyFor(key) : null, takenAt, now, bytes.length, uploader || null, source, isPrivate, album || null).run();
   return json({ ok: true, key, bytes: bytes.length }, 201);
 }
 
@@ -331,14 +336,22 @@ function decCursor(c) {
   return m ? { at: Number(m[1]), key: m[2] } : null;
 }
 
+const UNSORTED = -1;       // the f for photos outside every function's window
+
 async function queryPhotos(db, event, { fns, fn, cursor, guest, since }) {
   const where = ["event = ?1"], params = [event];
   const add = (sql, ...v) => { where.push(sql.replace(/\?(\d)/g, (_, i) => `?${params.length + Number(i)}`)); params.push(...v); };
   if (guest) where.push("private = 0 AND hidden = 0");
-  if (fn) {
+  if (fn === UNSORTED) {
+    // not filed by hand (or filed under a function since deleted), and taken outside every window
+    const ids = fns.map((f) => f.id);
+    add(ids.length ? `(function_id IS NULL OR function_id NOT IN (${ids.map((_, i) => `?${i + 1}`).join(",")}))` : "1 = 1", ...ids);
+    fns.forEach((_, i) => { const w = functionWindow(fns, i); add("NOT (taken_at >= ?1 AND taken_at < ?2)", w.from, w.to); });
+  } else if (fn) {
     const range = functionRange(fns, fn);
     if (!range) return { photos: [], cursor: null };
-    add("taken_at >= ?1 AND taken_at < ?2", range.from, range.to);
+    // filed under this function by hand, or not filed and taken while it was on
+    add("(function_id = ?1 OR (function_id IS NULL AND taken_at >= ?2 AND taken_at < ?3))", fn, range.from, range.to);
   }
   if (since) add("uploaded_at > ?1", since);
   const c = decCursor(cursor);
@@ -351,7 +364,10 @@ async function queryPhotos(db, event, { fns, fn, cursor, guest, since }) {
   return { rows, cursor: more ? encCursor(rows[rows.length - 1]) : null };
 }
 
-const fnOf = (fns, t) => { let id = fns[0]?.id ?? null; for (const f of fns) if (f.startsAt <= t) id = f.id; return id; };
+const fnAt = (fns, t) => functionTaken(fns, t)?.id ?? null;
+/** The album a photo is in: the function it was filed under, else the one running when it was taken
+ *  (null: Unsorted, taken outside every function's window). */
+const fnOf = (fns, r) => (r.function_id && fns.some((f) => f.id === r.function_id) ? r.function_id : fnAt(fns, r.taken_at));
 
 async function adminPhotos(env, event, url) {
   const db = env.DB;
@@ -360,7 +376,8 @@ async function adminPhotos(env, event, url) {
   if (!url.searchParams.get("cursor")) await reindexPhotos(env, event);
   const fns = await listFunctions(db, event);
   const { rows, cursor } = await queryPhotos(db, event, {
-    fns, fn: intParam(url.searchParams.get("f")), cursor: url.searchParams.get("cursor"),
+    fns, fn: url.searchParams.get("f") === "none" ? UNSORTED : intParam(url.searchParams.get("f")),
+    cursor: url.searchParams.get("cursor"),
   });
   return {
     photos: rows.map((r) => ({
@@ -373,7 +390,8 @@ async function adminPhotos(env, event, url) {
       private: !!r.private,
       hidden: !!r.hidden,
       thumb: !!r.thumb_key,
-      function: fnOf(fns, r.taken_at),
+      function: fnOf(fns, r),
+      filed: !!r.function_id,
     })),
     cursor,
   };
@@ -388,7 +406,7 @@ async function guestGallery(db, event, url) {
   });
   // No names or times: just enough to show the picture and group it by function
   return json({
-    photos: rows.map((r) => ({ id: r.key.split("/").pop().replace(".jpg", ""), at: r.uploaded_at, f: fnOf(fns, r.taken_at), thumb: !!r.thumb_key })),
+    photos: rows.map((r) => ({ id: r.key.split("/").pop().replace(".jpg", ""), at: r.uploaded_at, f: fnOf(fns, r), thumb: !!r.thumb_key })),
     cursor,
   });
 }
@@ -589,6 +607,8 @@ export default {
             await db.batch([
               db.prepare("DELETE FROM functions WHERE event = ?1 AND id = ?2").bind(event, id),
               db.prepare("DELETE FROM guests WHERE event = ?1 AND function_id = ?2").bind(event, id),
+              // its photos go back to following the time they were taken
+              db.prepare("UPDATE photos SET function_id = NULL WHERE event = ?1 AND function_id = ?2").bind(event, id),
             ]);
             return json({ ok: true, functions: await adminFunctions(db, event) });
           }
@@ -605,6 +625,25 @@ export default {
             const hidden = body.hidden ? 1 : 0;
             await db.batch(keys.map((k) => db.prepare("UPDATE photos SET hidden = ?3 WHERE event = ?1 AND key = ?2").bind(event, k, hidden)));
             return json({ ok: true, hidden: !!hidden, count: keys.length });
+          }
+          case "POST /api/admin/photos/album": {
+            const { keys, body, error } = await readKeys(request, event);
+            if (error) return error;
+            const f = Number(body.f) || 0;
+            if (!Number.isInteger(f) || f < 0) return json({ error: "bad function" }, 400);
+            if (f && !(await db.prepare("SELECT 1 FROM functions WHERE event = ?1 AND id = ?2").bind(event, f).first()))
+              return json({ error: "function not found" }, 404);
+            await db.batch(keys.map((k) =>
+              db.prepare("UPDATE photos SET function_id = ?3 WHERE event = ?1 AND key = ?2").bind(event, k, f || null)));
+            const fns = await listFunctions(db, event);
+            const results = [];
+            for (let i = 0; i < keys.length; i += 90) {      // D1 allows 100 bound values per query
+              const part = keys.slice(i, i + 90);
+              results.push(...(await db.prepare(
+                `SELECT key, taken_at, function_id FROM photos WHERE event = ?1 AND key IN (${part.map((_, j) => `?${j + 2}`).join(",")})`,
+              ).bind(event, ...part).all()).results);
+            }
+            return json({ ok: true, count: keys.length, photos: results.map((r) => ({ key: r.key, function: fnOf(fns, r), filed: !!r.function_id })) });
           }
           case "GET /api/admin/errors": {
             const { results } = await db.prepare("SELECT at, message, ua FROM client_errors WHERE event = ?1 ORDER BY id DESC LIMIT 100").bind(event).all();

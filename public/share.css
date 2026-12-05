@@ -75,6 +75,9 @@ main.share header .caps { font-size: 1rem; }
 /* ---- name, pending, links ---------------------------------------------------- */
 .name-field { margin: 1rem 0 1.25rem; text-align: center; }
 .name-field label { display: block; margin-bottom: .5rem; font-size: 1rem; }
+.name-field select { font: inherit; font-size: 1.1rem; min-height: 48px; width: 100%; max-width: 24rem; padding: .4rem .6rem;
+  border: 1px solid var(--forest); border-radius: 2px; background: #fff; color: var(--forest-ink); }
+.album-hint { font-size: 1rem; color: var(--forest-ink); margin: .5rem auto 0; max-width: 28rem; }
 .name-field .opt { text-transform: none; letter-spacing: .02em; font-style: italic; }
 .pending { text-align: center; font-style: italic; color: var(--forest-ink); font-size: 1.1rem; }
 .nav-links { text-align: center; font-size: 1.1rem; display: flex; gap: .8rem; justify-content: center; align-items: center; }

@@ -17,6 +17,8 @@ const Schedule = (() => {
     return f.guests ? `Seating: ${plural(f.guests, "guest")} at ${plural(f.tables, "table")}` : "Seating: uses the main list";
   }
 
+  const sameDay = (f) => new Date(f.startsAt).toDateString() === new Date(f.endsAt).toDateString();
+
   function render() {
     list.replaceChildren(...fns.map((f) => {
       const li = document.createElement("li");
@@ -33,7 +35,9 @@ const Schedule = (() => {
           <button type="button" class="ghost del" aria-describedby="${id}-name">Delete</button>
         </div>`;
       li.querySelector("h2").textContent = f.name;
-      li.querySelector(".when").textContent = when(f.startsAt);
+      li.querySelector(".when").textContent = f.endsAt
+        ? `${when(f.startsAt)} until ${new Date(f.endsAt).toLocaleString([], sameDay(f) ? { hour: "numeric", minute: "2-digit" } : undefined)}`
+        : when(f.startsAt);
       li.querySelector(".seat").textContent = seatingText(f);
       li.querySelector(".edit").addEventListener("click", () => edit(f));
       li.querySelector("input[type=file]")?.addEventListener("change", async (e) => {
@@ -78,6 +82,7 @@ const Schedule = (() => {
     $("fn-cancel").hidden = !f;
     $("fn-name").value = f?.name ?? "";
     $("fn-start").value = f ? toLocalInput(f.startsAt) : "";
+    $("fn-end").value = f?.endsAt ? toLocalInput(f.endsAt) : "";
     $("fn-seating").checked = !!f?.seating;
     if (f) { form.scrollIntoView({ block: "center" }); $("fn-name").focus(); }
   }
@@ -86,7 +91,13 @@ const Schedule = (() => {
     e.preventDefault();
     const startsAt = new Date($("fn-start").value).getTime();
     if (!Number.isFinite(startsAt)) return $("fn-start").reportValidity();
-    const body = { name: $("fn-name").value.trim(), startsAt, seating: $("fn-seating").checked };
+    const endsAt = $("fn-end").value ? new Date($("fn-end").value).getTime() : null;
+    if (endsAt !== null && endsAt <= startsAt) {
+      $("fn-end").setCustomValidity("The end must be after the start.");
+      $("fn-end").reportValidity();
+      return;
+    }
+    const body = { name: $("fn-name").value.trim(), startsAt, endsAt, seating: $("fn-seating").checked };
     const j = editing
       ? await call("PUT", "function", body, null, { id: editing })
       : await call("POST", "functions", body);
@@ -95,6 +106,7 @@ const Schedule = (() => {
     edit(null);
     set(j.functions);
   });
+  $("fn-end").addEventListener("input", () => $("fn-end").setCustomValidity(""));
   $("fn-cancel").addEventListener("click", () => edit(null));
   $("fn-load").addEventListener("click", load);
   document.addEventListener("admin:event", () => { edit(null); set([]); load(); });

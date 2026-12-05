@@ -370,6 +370,69 @@ test("guest gallery: no names or times, private and hidden photos left out, grou
   assert.equal((await img(sent[4], "t")).status, 404);
 });
 
+test("photo albums: function windows, Unsorted, moving photos between albums", async () => {
+  const E = "albums";
+  await load(SAMPLE, E);
+  const t0 = Date.now() - 30 * HOUR;
+  const fn = async (body) => (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", body)).json());
+  const mehndi = (await fn({ name: "Mehndi", startsAt: t0, endsAt: t0 + 3 * HOUR })).id;   // ends at 3h
+  const sangeet = (await fn({ name: "Sangeet", startsAt: t0 + 20 * HOUR })).id;            // default 6h
+  const bad = await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "X", startsAt: t0, endsAt: t0 - 1 });
+  assert.equal(bad.status, 400);
+  const fns = (await (await req(`/api/admin/functions?e=${E}`, { headers: AUTH })).json()).functions;
+  assert.equal(fns.find((f) => f.id === mehndi).endsAt, t0 + 3 * HOUR);
+  assert.equal(fns.find((f) => f.id === sangeet).endsAt, null);
+
+  const key = async (takenAt, headers = {}) => {
+    const r = await upload(JPEG, { event: E, headers: { "x-taken-at": String(takenAt), ...headers } });
+    assert.equal(r.status, 201);
+    await new Promise((r) => setTimeout(r, 5));
+    return (await r.json()).key;
+  };
+  const a = await key(t0 + HOUR);                  // Mehndi
+  const gap = await key(t0 + 10 * HOUR);           // overnight: Unsorted
+  const early = await key(t0 - HOUR);              // before anything: Unsorted
+  const b = await key(t0 + 22 * HOUR);             // Sangeet
+  const late = await key(t0 + 27 * HOUR);          // after Sangeet's 6 hours: Unsorted
+  const filed = await key(t0 + 10 * HOUR, { "x-function": String(sangeet) });   // guest picked the album
+  const junk = await key(t0 + HOUR, { "x-function": "99999" });                // unknown: follows time
+
+  const list = async (f) => (await (await req(`/api/admin/photos?e=${E}${f !== undefined ? `&f=${f}` : ""}`, { headers: AUTH })).json()).photos;
+  const keys = async (f) => (await list(f)).map((p) => p.key).sort();
+  assert.deepEqual(await keys(mehndi), [a, junk].sort());
+  assert.deepEqual(await keys(sangeet), [b, filed].sort());
+  assert.deepEqual(await keys("none"), [gap, early, late].sort());
+  const all = await list();
+  assert.equal(all.length, 7);
+  assert.equal(all.find((p) => p.key === gap).function, null);
+  assert.equal(all.find((p) => p.key === filed).filed, true);
+
+  // move the unsorted ones into Mehndi
+  const mv = await jsonReq(`/api/admin/photos/album?e=${E}`, "POST", { keys: [gap, early], f: mehndi });
+  assert.equal(mv.status, 200);
+  assert.deepEqual((await mv.json()).photos.map((p) => p.function), [mehndi, mehndi]);
+  assert.deepEqual(await keys("none"), [late]);
+  assert.deepEqual(await keys(mehndi), [a, junk, gap, early].sort());
+
+  // the guest gallery follows the albums too
+  const tok = await tokenFor(E);
+  const gal = await (await req(`/api/gallery?e=${E}&f=${mehndi}`, { headers: { "x-guest-token": tok } })).json();
+  assert.equal(gal.photos.length, 4);
+  assert.ok(gal.photos.every((p) => p.f === mehndi));
+
+  // back to automatic
+  await jsonReq(`/api/admin/photos/album?e=${E}`, "POST", { keys: [early], f: 0 });
+  assert.deepEqual(await keys("none"), [early, late].sort());
+
+  // bad requests
+  assert.equal((await jsonReq(`/api/admin/photos/album?e=${E}`, "POST", { keys: [a], f: 99999 })).status, 404);
+  assert.equal((await jsonReq(`/api/admin/photos/album?e=${E}`, "POST", { keys: ["other/p/x.jpg"], f: mehndi })).status, 400);
+
+  // deleting a function sends its hand-filed photos back to following the time taken
+  await req(`/api/admin/function?e=${E}&id=${sangeet}`, { method: "DELETE", headers: AUTH });
+  assert.deepEqual(await keys("none"), [early, late, b, filed].sort());
+});
+
 test("guest gallery pages without gaps", async () => {
   const E = "pages";
   await load(SAMPLE, E);

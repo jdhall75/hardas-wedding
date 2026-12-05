@@ -3,7 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeName, normalizeEvent, parseCsv, parseGuestCsv, newGuestToken, safeEqual, TOKEN_LEN,
+  parseFunctionInput, functionWindow, functionTaken,
 } from "../src/lib.js";
+import { readFileSync } from "node:fs";
+// public/exif.js is a classic browser script: run it and take the global it defines
+const Exif = new Function(`${readFileSync(new URL("../public/exif.js", import.meta.url), "utf8")}; return Exif;`)();
 
 test("normalizeName", () => {
   const cases = [
@@ -84,4 +88,64 @@ test("parseGuestCsv: no header row means Guest, Table, Seat, Party in order", ()
   assert.match(parseGuestCsv("Guest,Table\nA B,1\n", { hasHeader: false }).errors[0], /looks like column names/);
   // Header box ticked but the first row is a guest: say how to fix it
   assert.match(parseGuestCsv("A B,1\n").errors[0], /untick/);
+});
+
+test("function photo windows: end time, 6-hour default, cut short by the next function", () => {
+  const H = 3600e3, t = Date.UTC(2026, 11, 11, 18);
+  const fns = [
+    { id: 1, startsAt: t, endsAt: t + 3 * H },
+    { id: 2, startsAt: t + 4 * H, endsAt: null },     // next starts at +8h, sooner than 6h? no: 4+6=10 > 8
+    { id: 3, startsAt: t + 8 * H, endsAt: null },
+  ];
+  assert.deepEqual(functionWindow(fns, 0), { from: t, to: t + 3 * H });
+  assert.deepEqual(functionWindow(fns, 1), { from: t + 4 * H, to: t + 8 * H });
+  assert.deepEqual(functionWindow(fns, 2), { from: t + 8 * H, to: t + 14 * H });
+  assert.equal(functionTaken(fns, t - 1), null);
+  assert.equal(functionTaken(fns, t)?.id, 1);
+  assert.equal(functionTaken(fns, t + 3.5 * H), null);
+  assert.equal(functionTaken(fns, t + 7.9 * H)?.id, 2);
+  assert.equal(functionTaken(fns, t + 13 * H)?.id, 3);
+  assert.equal(functionTaken(fns, t + 14 * H), null);
+  assert.equal(functionTaken([], t), null);
+});
+
+test("parseFunctionInput: optional end, after the start, at most 48 hours", () => {
+  const t = Date.UTC(2026, 11, 11, 18);
+  assert.equal(parseFunctionInput({ name: "A", startsAt: t }).value.endsAt, null);
+  assert.equal(parseFunctionInput({ name: "A", startsAt: t, endsAt: "" }).value.endsAt, null);
+  assert.equal(parseFunctionInput({ name: "A", startsAt: t, endsAt: t + 1 }).value.endsAt, t + 1);
+  assert.match(parseFunctionInput({ name: "A", startsAt: t, endsAt: t }).errors.join(), /after the start/);
+  assert.match(parseFunctionInput({ name: "A", startsAt: t, endsAt: t + 49 * 3600e3 }).errors.join(), /48 hours/);
+});
+
+/** A minimal JPEG with an EXIF block holding DateTimeOriginal (+ optional offset). */
+function exifJpeg(date, offset, le = true) {
+  const entries = [[0x9003, date], ...(offset ? [[0x9011, offset]] : [])];
+  const tiff = [], u16 = (n) => (le ? [n & 255, n >> 8] : [n >> 8, n & 255]);
+  const u32 = (n) => (le ? [n & 255, (n >> 8) & 255, (n >> 16) & 255, n >>> 24] : [n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255]);
+  // header, IFD0 at 8 with one entry (ExifIFD pointer), Exif IFD after it, strings after that
+  const exifIfd = 8 + 2 + 12 + 4;
+  let strAt = exifIfd + 2 + entries.length * 12 + 4;
+  tiff.push(...(le ? [0x49, 0x49] : [0x4d, 0x4d]), ...u16(42), ...u32(8));
+  tiff.push(...u16(1), ...u16(0x8769), ...u16(4), ...u32(1), ...u32(exifIfd), ...u32(0));
+  tiff.push(...u16(entries.length));
+  const strings = [];
+  for (const [tag, text] of entries) {
+    const bytes = [...Buffer.from(text + "\0", "latin1")];
+    tiff.push(...u16(tag), ...u16(2), ...u32(bytes.length), ...u32(strAt));
+    strings.push(...bytes); strAt += bytes.length;
+  }
+  tiff.push(...u32(0), ...strings);
+  const app1 = [...Buffer.from("Exif\0\0", "latin1"), ...tiff];
+  return new Uint8Array([0xff, 0xd8, 0xff, 0xe1, (app1.length + 2) >> 8, (app1.length + 2) & 255, ...app1, 0xff, 0xda, 0, 2]);
+}
+
+test("EXIF capture date for library photos", () => {
+  assert.equal(Exif.takenAt(exifJpeg("2026:12:12 19:30:05", "-05:00")), Date.UTC(2026, 11, 13, 0, 30, 5));
+  assert.equal(Exif.takenAt(exifJpeg("2026:12:12 19:30:05", "+05:30", false)), Date.UTC(2026, 11, 12, 14, 0, 5));
+  assert.equal(Exif.takenAt(exifJpeg("2026:12:12 19:30:05")), new Date(2026, 11, 12, 19, 30, 5).getTime());
+  assert.equal(Exif.takenAt(exifJpeg("0000:00:00 00:00:00")), null);
+  assert.equal(Exif.takenAt(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2])), null);   // no EXIF
+  assert.equal(Exif.takenAt(new Uint8Array([1, 2, 3, 4])), null);                       // not a JPEG
+  assert.equal(Exif.takenAt(exifJpeg("2026:12:12 19:30:05").slice(0, 40)), null);      // cut short
 });
