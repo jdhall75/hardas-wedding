@@ -121,7 +121,11 @@ the camera's thumbnail, and at `/share?e=<event>&token=<token>`.
   The server rejects anything that isn't a JPEG, and anything over 20 MB.
 
 **Getting the photos:** `/admin.html` › Photos shows a gallery, newest first,
-where you can delete any photo. **Save all to a folder…** (Chrome or Edge on a
+laid out like the guests' share page. Tap a photo to see it full size (swipe or
+arrows for the next one), or tap its circle to select it. Use **Select all**, then
+**Download** for one zip of the selection (a single photo downloads as a JPEG),
+or **Delete**, which needs two taps (bulk delete is `POST /api/admin/photos/delete`
+with `{"keys": [...]}`). **Save all to a folder…** (Chrome or Edge on a
 computer) writes every photo into a folder you pick. For a very large set, sync
 the bucket with rclone, using an R2 API token (dashboard › R2 › Manage API tokens):
 

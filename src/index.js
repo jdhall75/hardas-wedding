@@ -250,6 +250,15 @@ export default {
           if (method === "DELETE") { await env.PHOTOS.delete(key); return json({ ok: true }); }
           return getPhoto(env, key);
         }
+        if (path === "/api/admin/photos/delete" && method === "POST") {
+          // Bulk delete: {"keys": [...]}, up to 1000 (R2's limit per call); all-or-nothing validation
+          const body = await request.json().catch(() => null);
+          const keys = Array.isArray(body?.keys) ? body.keys : null;
+          if (!keys || !keys.length || keys.length > 1000) return json({ error: "send 1 to 1000 keys" }, 400);
+          if (!keys.every((k) => isEventPhotoKey(event, k))) return json({ error: "bad photo key" }, 400);
+          await env.PHOTOS.delete(keys);
+          return json({ ok: true, deleted: keys.length });
+        }
         if (path === "/api/admin/rotate-token" && method === "POST") {
           const token = await rotateToken(db, event);
           return json({ event, guest_url: guestUrl(url.origin, event, token) });

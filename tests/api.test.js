@@ -203,6 +203,25 @@ test("photos record where they came from (event camera front/back, or the guest'
   assert.deepEqual(list.photos.map((p) => p.source), ["back", "library", "back", "front"]);   // newest first
 });
 
+test("admin bulk-deletes selected photos, only from its own event", async () => {
+  await load(SAMPLE, "bulk");
+  for (let i = 0; i < 4; i++) { await upload(JPEG, { event: "bulk" }); await new Promise((r) => setTimeout(r, 5)); }
+  const keys = (await (await req("/api/admin/photos?e=bulk", { headers: AUTH })).json()).photos.map((p) => p.key);
+  const del = (body, event = "bulk", headers = AUTH) => req(`/api/admin/photos/delete?e=${event}`, {
+    method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  assert.equal((await del({ keys: keys.slice(0, 2) }, "bulk", {})).status, 401);           // needs admin
+  assert.equal((await del({ keys: [] })).status, 400);
+  assert.equal((await del({ keys: keys.slice(0, 2) }, "test")).status, 400);                 // other event's keys
+  assert.equal((await del({ keys: [keys[0], "bulk/p/../../x.jpg"] })).status, 400);          // one bad key: nothing deleted
+  assert.equal((await (await req("/api/admin/photos?e=bulk", { headers: AUTH })).json()).photos.length, 4);
+  const ok = await del({ keys: keys.slice(0, 3) });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).deleted, 3);
+  const left = (await (await req("/api/admin/photos?e=bulk", { headers: AUTH })).json()).photos.map((p) => p.key);
+  assert.deepEqual(left, [keys[3]]);
+});
+
 test("uploader name is sanitized", async () => {
   await load(SAMPLE, "names");
   await upload(JPEG, { event: "names", headers: { "x-uploader": "Aunt <b>Meera</b>" } });

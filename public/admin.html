@@ -6,6 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Seating Admin</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/share.css">
   <script src="/vendor/qrcode.js"></script>
   <style>
     h1 { font-family: var(--script); font-size: 3rem; font-weight: normal; }
@@ -13,10 +14,10 @@
     form label { display: block; margin-bottom: .35rem; text-align: left; }
     form input { text-align: left; }
     .row { display: flex; gap: .6rem; flex-wrap: wrap; }
-    button { font: inherit; font-size: 1rem; padding: .75rem 1rem; border: 1px solid var(--forest);
+    main button { font: inherit; font-size: 1rem; padding: .75rem 1rem; border: 1px solid var(--forest);
              background: var(--forest); color: var(--cream); cursor: pointer; flex: 1; }
-    button.ghost { background: transparent; color: var(--forest); }
-    button:disabled { opacity: .5; }
+    main button.ghost { background: transparent; color: var(--forest); }
+    main button:disabled { opacity: .5; }
     #out { margin-top: 1.5rem; padding: 1.25rem; background: var(--card); border: 1px solid var(--line); }
     #out pre { white-space: pre-wrap; margin: 0; font: inherit; }
     .ok { color: var(--forest); } .err { color: #8a2c2c; }
@@ -24,16 +25,15 @@
     #qr svg { width: 220px; height: 220px; background: #fff; }
     #link { word-break: break-all; font-size: .95rem; }
     .photos-head { margin-top: 2.5rem; text-align: center; }
-    #grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 1rem; }
-    .tile { position: relative; aspect-ratio: 1; background: var(--cream-deep); overflow: hidden; }
-    .tile img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
-    .tile .who { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 6px; font-size: .75rem;
-                 color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.6)); white-space: nowrap;
-                 overflow: hidden; text-overflow: ellipsis; }
-    .tile .del { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; padding: 0; flex: none;
-                 border-radius: 50%; background: rgba(0,0,0,.55); border: 0; color: #fff; font-size: 1.1rem; }
-    #photo-status { text-align: center; margin: .75rem 0 0; }
-    @media (min-width: 700px) { main { width: min(100%, 52rem); } #grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+    #photo-status { text-align: center; margin: .75rem 0 0; font-size: 1rem; }
+    .photo-tools { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; }
+    .photo-tools p { margin: 0; font-size: 1rem; color: var(--forest-ink); }
+    .photo-tools .link-btn { flex: none; }
+    .tile .status { left: 0; right: 0; bottom: 0; top: auto; max-width: none; border-radius: 0; text-align: left;
+                    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .admin-viewer .v-actions { grid-template-columns: 1fr 1fr 1.4fr; }
+    body.has-bar main { padding-bottom: 9rem; }
+    @media (min-width: 700px) { main { width: min(100%, 52rem); } }
     a { color: var(--forest); }
   </style>
 </head>
@@ -67,18 +67,59 @@
       </div>
     </div>
 
-    <section class="photos-head">
+    <section class="photos-head" aria-labelledby="photos-title">
       <p class="caps">Event camera</p>
-      <h1>Photos</h1>
+      <h1 id="photos-title">Photos</h1>
       <div class="row">
         <button id="load-photos" type="button" class="ghost">Show photos</button>
         <button id="save-all" type="button" class="ghost">Save all to a folder…</button>
       </div>
-      <p id="photo-status" class="caps"></p>
+      <p id="photo-status" class="caps" role="status"></p>
+      <div id="photo-tools" class="photo-tools" hidden>
+        <p>Tap a photo to see it. Tap the circle to select.</p>
+        <button id="sel-all" type="button" class="link-btn">Select all</button>
+      </div>
     </section>
-    <div id="grid"></div>
+    <ul id="grid" class="grid" aria-label="Guest photos"></ul>
     <div class="row" style="margin-top:1rem"><button id="more" type="button" class="ghost" hidden>Load more</button></div>
+    <p id="sr" class="sr-only" role="status" aria-live="polite"></p>
   </main>
+
+  <div id="bar" class="action-bar" role="region" aria-label="Selected photos" hidden>
+    <p id="sel-count" class="sel-count">Nothing selected</p>
+    <div class="bar-buttons">
+      <button id="a-delete" class="secondary" type="button" disabled>Delete</button>
+      <button id="a-clear" class="secondary" type="button" disabled>Clear</button>
+      <button id="a-download" class="primary" type="button" disabled>Download</button>
+    </div>
+  </div>
+
+  <dialog id="viewer" class="viewer admin-viewer" aria-labelledby="v-caption">
+    <div class="v-top">
+      <p id="v-caption" class="v-caption"></p>
+      <button id="v-close" class="v-btn" type="button" aria-label="Close preview">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="v-stage">
+      <img id="v-img" alt="">
+      <button id="v-prev" class="v-btn v-nav prev" type="button" aria-label="Previous photo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <button id="v-next" class="v-btn v-nav next" type="button" aria-label="Next photo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+    </div>
+    <div class="v-bottom">
+      <p id="v-status" class="v-status"></p>
+      <div class="v-actions">
+        <button id="v-delete" class="v-action" type="button">Delete</button>
+        <button id="v-download" class="v-action" type="button">Download</button>
+        <button id="v-select" class="v-action select" type="button" aria-pressed="false">Select</button>
+      </div>
+    </div>
+  </dialog>
+
   <script>
     "use strict";
     const $ = (id) => document.getElementById(id);
@@ -141,92 +182,6 @@
 
     $("copy").addEventListener("click", () => navigator.clipboard?.writeText($("link").href));
 
-    // ---- photos ---------------------------------------------------------------
-    // Images need the admin header, so tiles fetch them as blobs when scrolled into view.
-    let cursor = null, shown = 0;
-    const urls = [];
-    const seen = new IntersectionObserver((entries) => {
-      for (const en of entries) {
-        if (!en.isIntersecting) continue;
-        seen.unobserve(en.target);
-        loadImg(en.target);
-      }
-    }, { rootMargin: "400px" });
-
-    async function photoBlob(key) {
-      const r = await fetch(`/api/admin/photo?e=${encodeURIComponent(ev())}&key=${encodeURIComponent(key)}`,
-                            { headers: auth() });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.blob();
-    }
-    async function loadImg(img) {
-      try { const u = URL.createObjectURL(await photoBlob(img.dataset.key)); urls.push(u); img.src = u; }
-      catch { img.alt = "failed to load"; }
-    }
-
-    function tile(p) {
-      const t = document.createElement("div"); t.className = "tile";
-      const img = document.createElement("img");
-      img.alt = `Photo${p.uploader ? " by " + p.uploader : ""}`; img.dataset.key = p.key; img.loading = "lazy";
-      img.addEventListener("click", () => img.src && window.open(img.src, "_blank"));
-      const who = document.createElement("span"); who.className = "who";
-      who.textContent = [p.uploader, new Date(p.takenAt || p.uploaded).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })]
-        .filter(Boolean).join(" · ");
-      const del = document.createElement("button"); del.className = "del"; del.type = "button";
-      del.setAttribute("aria-label", "Delete photo"); del.textContent = "×";
-      del.addEventListener("click", async () => {
-        if (!confirm("Delete this photo for good?")) return;
-        const r = await fetch(`/api/admin/photo?e=${encodeURIComponent(ev())}&key=${encodeURIComponent(p.key)}`,
-                              { method: "DELETE", headers: auth() });
-        if (r.ok) { t.remove(); shown--; setStatus(); }
-      });
-      t.append(img, who, del);
-      seen.observe(img);
-      return t;
-    }
-
-    const setStatus = (extra = "") => ($("photo-status").textContent = `${shown} photo${shown === 1 ? "" : "s"}${cursor ? "+" : ""}${extra}`);
-
-    async function page(reset) {
-      if (reset) { cursor = null; shown = 0; $("grid").replaceChildren(); urls.splice(0).forEach(URL.revokeObjectURL); }
-      const j = await call("GET", "photos", undefined, cursor);
-      if (!j) return;
-      j.photos.forEach((p) => $("grid").append(tile(p)));
-      shown += j.photos.length; cursor = j.cursor;
-      $("more").hidden = !cursor;
-      setStatus();
-    }
-    $("load-photos").addEventListener("click", () => page(true));
-    $("more").addEventListener("click", () => page(false));
-
-    // Desktop Chrome/Edge: stream every photo straight into a folder (no giant zip in memory)
-    $("save-all").addEventListener("click", async () => {
-      if (!window.showDirectoryPicker) {
-        return show(false, "Saving to a folder needs Chrome or Edge on a computer. " +
-                           "For very large sets, rclone can sync the whole R2 bucket (see README).");
-      }
-      let dir;
-      try { dir = await showDirectoryPicker({ mode: "readwrite" }); } catch { return; }
-      let c = null, n = 0;
-      do {
-        const j = await call("GET", "photos", undefined, c);
-        if (!j) return;
-        for (const p of j.photos) {
-          const name = `${(p.takenAt || p.uploaded).replace(/[:.]/g, "-")}${p.uploader ? "_" + p.uploader.replace(/[^\w-]+/g, "-") : ""}.jpg`;
-          try {
-            await dir.getFileHandle(name).then(() => null).catch(async () => {
-              const fh = await dir.getFileHandle(name, { create: true });
-              const w = await fh.createWritable();
-              await w.write(await photoBlob(p.key)); await w.close();
-            });
-          } catch (err) { console.warn(err); }
-          setStatus(` · saved ${++n}`);
-        }
-        c = j.cursor;
-      } while (c);
-      setStatus(` · saved ${n}, done`);
-    });
-
     $("dl").addEventListener("click", () => {
       const svg = $("qr").innerHTML;
       const a = document.createElement("a");
@@ -236,5 +191,7 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
   </script>
+  <script src="/zip.js"></script>
+  <script src="/admin-photos.js"></script>
 </body>
 </html>
