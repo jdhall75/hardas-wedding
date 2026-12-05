@@ -37,10 +37,10 @@ const twilioFake = createServer((rq, rs) => {
 
 before(async () => {
   const wrangler = join(ROOT, "node_modules/.bin/wrangler");
-  execFileSync(wrangler, ["d1", "migrations", "apply", "seating-finder", "--local", "--persist-to", persist],
+  execFileSync(wrangler, ["d1", "migrations", "apply", "DB", "--local", "--persist-to", persist],
     { cwd: ROOT, stdio: "ignore", env: { ...process.env, CI: "1" } });
   await new Promise((r) => twilioFake.listen(TWILIO_PORT, "127.0.0.1", r));
-  dev = spawn(wrangler, ["dev", "--port", String(PORT), "--persist-to", persist, "--var", `ADMIN_TOKEN:${ADMIN}`, "--var", "DEV_CODE_ECHO:1",
+  dev = spawn(wrangler, ["dev", "--port", String(PORT), "--local-upstream", `127.0.0.1:${PORT}`, "--persist-to", persist, "--var", `ADMIN_TOKEN:${ADMIN}`, "--var", "DEV_CODE_ECHO:1",
     "--var", `TWILIO_BASE:http://127.0.0.1:${TWILIO_PORT}`, "--var", "TWILIO_ACCOUNT_SID:ACtest", "--var", "TWILIO_AUTH_TOKEN:tw-secret",
     "--var", "TWILIO_VERIFY_SID:VAtest"],
     { cwd: ROOT, stdio: "ignore", env: { ...process.env, CI: "1" } });
