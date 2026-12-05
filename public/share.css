@@ -6,7 +6,7 @@
   background: rgba(246, 241, 231, .96); border-bottom: 1px solid var(--line);
 }
 main.share { width: min(100%, 44rem); padding-top: 1.5rem; padding-bottom: 9rem; }   /* room above the action bar */
-.share-title { font-size: 3.4rem; margin: 0; }
+.share-title { font-size: 3.4rem; margin: 0 0 .35rem !important; }   /* spaced like the landing page's "Welcome" */
 main.share header .caps { font-size: 1rem; }
 .intro { text-align: center; font-size: 1.1rem; margin: 0 0 1.5rem; }
 .notice { text-align: center; font-size: 1.2rem; font-style: italic; color: var(--forest); }

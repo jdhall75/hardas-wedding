@@ -240,3 +240,10 @@ body[data-mode="photos"] .panel-intro { padding-bottom: 1.5rem; }
   :root { font-size: clamp(18px, 1.2vw, 30px); }
   main { width: min(100%, 30rem); }
 }
+
+/* the other guest pages (share, gallery) and admin: a title box over the same bouquets */
+.panel-head { margin: 0 auto 1.5rem; padding: 1.6rem 1.25rem 1.4rem; max-width: 32rem; }
+/* a page's main content in one box, so text never sits straight on the art */
+.panel-body { padding: 1.5rem 1.25rem; }
+@media (max-width: 520px) { .panel-body { padding: 1.25rem .9rem; } }
+.panel-head header { margin: 0; }

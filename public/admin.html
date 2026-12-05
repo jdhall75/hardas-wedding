@@ -91,9 +91,18 @@
   </style>
 </head>
 <body>
+  <!-- watercolor bouquets from the welcome sign, as on the seating page -->
+  <img class="bloom bloom-tl" alt="" aria-hidden="true" decoding="async"
+       src="/art/bloom/top-left-800.webp"
+       srcset="/art/bloom/top-left-800.webp 645w, /art/bloom/top-left-1400.webp 1129w"
+       sizes="(orientation: landscape) 52vh, 78vw">
+  <img class="bloom bloom-br" alt="" aria-hidden="true" decoding="async"
+       src="/art/bloom/bottom-right-800.webp"
+       srcset="/art/bloom/bottom-right-800.webp 664w, /art/bloom/bottom-right-1400.webp 1162w"
+       sizes="(orientation: landscape) 56vh, 82vw">
   <main>
     <!-- Sign in: a code by text (invite-only), or the master admin token -->
-    <section id="signin" aria-labelledby="signin-title" hidden>
+    <section id="signin" class="panel" aria-labelledby="signin-title" hidden>
       <header><p class="caps">Admin</p><h1 id="signin-title">Sign in</h1></header>
       <form id="login-form" class="stack">
         <div><label class="caps" for="login-id">Your mobile number</label>
@@ -125,7 +134,7 @@
       </details>
     </section>
 
-    <div id="console" hidden>
+    <div id="console" class="panel panel-body" hidden>
     <div class="who-bar">
       <p id="who"></p>
       <div id="event-pick-wrap" class="event-pick" hidden>

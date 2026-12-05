@@ -21,8 +21,15 @@
   <script src="/sw-update.js" defer></script>
 </head>
 <body>
-  <img class="bot palm-tr" src="/fan-palm.svg" alt="" aria-hidden="true">
-  <img class="bot vine-l" src="/vine.svg" alt="" aria-hidden="true">
+  <!-- watercolor bouquets from the welcome sign, as on the seating page -->
+  <img class="bloom bloom-tl" alt="" aria-hidden="true" decoding="async"
+       src="/art/bloom/top-left-800.webp"
+       srcset="/art/bloom/top-left-800.webp 645w, /art/bloom/top-left-1400.webp 1129w"
+       sizes="(orientation: landscape) 52vh, 78vw">
+  <img class="bloom bloom-br" alt="" aria-hidden="true" decoding="async"
+       src="/art/bloom/bottom-right-800.webp"
+       srcset="/art/bloom/bottom-right-800.webp 664w, /art/bloom/bottom-right-1400.webp 1162w"
+       sizes="(orientation: landscape) 56vh, 82vw">
 
   <header class="app-bar">
     <nav class="app-nav" aria-label="Camera and photos">
@@ -32,15 +39,16 @@
   </header>
 
   <main class="share">
-    <header>
-      <h1 class="script share-title">Share your photos</h1>
-      <p class="caps">with Deanna &amp; Rohan</p>
-      <img class="sprig" src="/sprig.svg" alt="" aria-hidden="true">
-    </header>
+    <section class="panel panel-head">
+      <header>
+        <h1 class="script share-title">Share your photos</h1>
+        <p class="caps">with Deanna &amp; Rohan</p>
+      </header>
+    </section>
 
     <p id="locked" class="notice" hidden>Please scan the QR code at the venue to share photos.</p>
 
-    <div id="app" hidden>
+    <div id="app" class="panel panel-body" hidden>
       <p class="intro">Tick the photos you'd like to send. Nothing is sent until you press <strong>Send</strong>.</p>
       <div class="gallery-note">
         <p id="gallery-note-text">Photos you send also appear in the <a class="inline-link" data-link="gallery" href="/gallery">guest gallery</a>
@@ -93,9 +101,9 @@
 
       <p id="pending" class="pending" hidden></p>
 
-      <p class="nav-links">
-        <a class="inline-link" data-link="seat" href="/">Find your seat</a>
-      </p>
+      <nav class="photo-links" aria-label="More">
+        <a class="camera-link" data-link="seat" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.4"/></svg><span>Find your seat</span></a>
+      </nav>
     </div>
   </main>
 
