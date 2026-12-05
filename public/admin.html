@@ -23,6 +23,17 @@
     #qr { text-align: center; margin-top: 1rem; }
     #qr svg { width: 220px; height: 220px; background: #fff; }
     #link { word-break: break-all; font-size: .95rem; }
+    .photos-head { margin-top: 2.5rem; text-align: center; }
+    #grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 1rem; }
+    .tile { position: relative; aspect-ratio: 1; background: var(--cream-deep); overflow: hidden; }
+    .tile img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
+    .tile .who { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 6px; font-size: .75rem;
+                 color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.6)); white-space: nowrap;
+                 overflow: hidden; text-overflow: ellipsis; }
+    .tile .del { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; padding: 0; flex: none;
+                 border-radius: 50%; background: rgba(0,0,0,.55); border: 0; color: #fff; font-size: 1.1rem; }
+    #photo-status { text-align: center; margin: .75rem 0 0; }
+    @media (min-width: 700px) { main { width: min(100%, 52rem); } #grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
     a { color: var(--forest); }
   </style>
 </head>
@@ -55,6 +66,18 @@
         </div>
       </div>
     </div>
+
+    <section class="photos-head">
+      <p class="caps">Event camera</p>
+      <h1>Photos</h1>
+      <div class="row">
+        <button id="load-photos" type="button" class="ghost">Show photos</button>
+        <button id="save-all" type="button" class="ghost">Save all to a folder…</button>
+      </div>
+      <p id="photo-status" class="caps"></p>
+    </section>
+    <div id="grid"></div>
+    <div class="row" style="margin-top:1rem"><button id="more" type="button" class="ghost" hidden>Load more</button></div>
   </main>
   <script>
     "use strict";
@@ -77,12 +100,13 @@
       $("qr").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
     }
 
-    async function call(method, path, body) {
+    async function call(method, path, body, cursor) {
       if (!$("event").reportValidity() || !$("token").reportValidity()) return;
       try { localStorage.setItem("seating.event", ev()); } catch {}
       busy(true);
       try {
-        const res = await fetch(`/api/admin/${path}?e=${encodeURIComponent(ev())}`, {
+        const res = await fetch(`/api/admin/${path}?e=${encodeURIComponent(ev())}` +
+                                (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""), {
           method, headers: { ...auth(), ...(body ? { "content-type": "text/csv" } : {}) }, body,
         });
         const j = await res.json().catch(() => ({}));
@@ -116,6 +140,92 @@
     });
 
     $("copy").addEventListener("click", () => navigator.clipboard?.writeText($("link").href));
+
+    // ---- photos ---------------------------------------------------------------
+    // Images need the admin header, so tiles fetch them as blobs when scrolled into view.
+    let cursor = null, shown = 0;
+    const urls = [];
+    const seen = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        seen.unobserve(en.target);
+        loadImg(en.target);
+      }
+    }, { rootMargin: "400px" });
+
+    async function photoBlob(key) {
+      const r = await fetch(`/api/admin/photo?e=${encodeURIComponent(ev())}&key=${encodeURIComponent(key)}`,
+                            { headers: auth() });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.blob();
+    }
+    async function loadImg(img) {
+      try { const u = URL.createObjectURL(await photoBlob(img.dataset.key)); urls.push(u); img.src = u; }
+      catch { img.alt = "failed to load"; }
+    }
+
+    function tile(p) {
+      const t = document.createElement("div"); t.className = "tile";
+      const img = document.createElement("img");
+      img.alt = `Photo${p.uploader ? " by " + p.uploader : ""}`; img.dataset.key = p.key; img.loading = "lazy";
+      img.addEventListener("click", () => img.src && window.open(img.src, "_blank"));
+      const who = document.createElement("span"); who.className = "who";
+      who.textContent = [p.uploader, new Date(p.takenAt || p.uploaded).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })]
+        .filter(Boolean).join(" · ");
+      const del = document.createElement("button"); del.className = "del"; del.type = "button";
+      del.setAttribute("aria-label", "Delete photo"); del.textContent = "×";
+      del.addEventListener("click", async () => {
+        if (!confirm("Delete this photo for good?")) return;
+        const r = await fetch(`/api/admin/photo?e=${encodeURIComponent(ev())}&key=${encodeURIComponent(p.key)}`,
+                              { method: "DELETE", headers: auth() });
+        if (r.ok) { t.remove(); shown--; setStatus(); }
+      });
+      t.append(img, who, del);
+      seen.observe(img);
+      return t;
+    }
+
+    const setStatus = (extra = "") => ($("photo-status").textContent = `${shown} photo${shown === 1 ? "" : "s"}${cursor ? "+" : ""}${extra}`);
+
+    async function page(reset) {
+      if (reset) { cursor = null; shown = 0; $("grid").replaceChildren(); urls.splice(0).forEach(URL.revokeObjectURL); }
+      const j = await call("GET", "photos", undefined, cursor);
+      if (!j) return;
+      j.photos.forEach((p) => $("grid").append(tile(p)));
+      shown += j.photos.length; cursor = j.cursor;
+      $("more").hidden = !cursor;
+      setStatus();
+    }
+    $("load-photos").addEventListener("click", () => page(true));
+    $("more").addEventListener("click", () => page(false));
+
+    // Desktop Chrome/Edge: stream every photo straight into a folder (no giant zip in memory)
+    $("save-all").addEventListener("click", async () => {
+      if (!window.showDirectoryPicker) {
+        return show(false, "Saving to a folder needs Chrome or Edge on a computer. " +
+                           "For very large sets, rclone can sync the whole R2 bucket (see README).");
+      }
+      let dir;
+      try { dir = await showDirectoryPicker({ mode: "readwrite" }); } catch { return; }
+      let c = null, n = 0;
+      do {
+        const j = await call("GET", "photos", undefined, c);
+        if (!j) return;
+        for (const p of j.photos) {
+          const name = `${(p.takenAt || p.uploaded).replace(/[:.]/g, "-")}${p.uploader ? "_" + p.uploader.replace(/[^\w-]+/g, "-") : ""}.jpg`;
+          try {
+            await dir.getFileHandle(name).then(() => null).catch(async () => {
+              const fh = await dir.getFileHandle(name, { create: true });
+              const w = await fh.createWritable();
+              await w.write(await photoBlob(p.key)); await w.close();
+            });
+          } catch (err) { console.warn(err); }
+          setStatus(` · saved ${++n}`);
+        }
+        c = j.cursor;
+      } while (c);
+      setStatus(` · saved ${n}, done`);
+    });
 
     $("dl").addEventListener("click", () => {
       const svg = $("qr").innerHTML;

@@ -150,3 +150,60 @@ test("480 guests stays fast", async () => {
   assert.equal((await names("ja")).length, 8);
   assert.ok(performance.now() - t < 500);
 });
+
+// ---- event camera / photos ------------------------------------------------------
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(2000).fill(7), 0xff, 0xd9]);
+
+async function upload(body, { event = "test", token, headers = {} } = {}) {
+  const tok = token ?? (await tokenFor(event));
+  return req(`/api/photos?e=${event}`, {
+    method: "POST", body,
+    headers: { "content-type": "image/jpeg", "x-guest-token": tok ?? "none", ...headers },
+  });
+}
+
+test("photo upload needs the guest token and a JPEG", async () => {
+  await load(SAMPLE);
+  assert.equal((await upload(JPEG, { token: "x".repeat(20) })).status, 403);
+  assert.equal((await upload(new TextEncoder().encode("not a jpeg"))).status, 415);
+  const ok = await upload(JPEG, { headers: { "x-uploader": "Aunt <b>Meera</b>", "x-camera": "user" } });
+  assert.equal(ok.status, 201);
+  assert.match((await ok.json()).key, /^test\/p\/\d{13}-[a-z0-9]{6}\.jpg$/);
+});
+
+test("admin lists newest first, downloads and deletes photos", async () => {
+  await load(SAMPLE, "photos");
+  for (let i = 0; i < 3; i++) { assert.equal((await upload(JPEG, { event: "photos", headers: { "x-uploader": `Guest ${i}` } })).status, 201); await new Promise((r) => setTimeout(r, 5)); }
+
+  assert.equal((await req("/api/admin/photos?e=photos")).status, 401);
+  const list = await (await req("/api/admin/photos?e=photos", { headers: AUTH })).json();
+  assert.equal(list.photos.length, 3);
+  assert.deepEqual(list.photos.map((p) => p.uploader), ["Guest 2", "Guest 1", "Guest 0"]);   // newest first
+
+  const key = list.photos[0].key;
+  const img = await req(`/api/admin/photo?e=photos&key=${encodeURIComponent(key)}`, { headers: AUTH });
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get("content-type"), "image/jpeg");
+  assert.deepEqual(new Uint8Array(await img.arrayBuffer()), JPEG);
+
+  // a key from another event is refused
+  assert.equal((await req(`/api/admin/photo?e=test&key=${encodeURIComponent(key)}`, { headers: AUTH })).status, 400);
+
+  assert.equal((await req(`/api/admin/photo?e=photos&key=${encodeURIComponent(key)}`, { method: "DELETE", headers: AUTH })).status, 200);
+  assert.equal((await (await req("/api/admin/photos?e=photos", { headers: AUTH })).json()).photos.length, 2);
+});
+
+test("uploader name is sanitized", async () => {
+  await load(SAMPLE, "names");
+  await upload(JPEG, { event: "names", headers: { "x-uploader": "Aunt <b>Meera</b>" } });
+  const [p] = (await (await req("/api/admin/photos?e=names", { headers: AUTH })).json()).photos;
+  assert.equal(p.uploader, "Aunt bMeerab");
+});
+
+test("manifest carries event + token in start_url", async () => {
+  const m = await (await req("/api/manifest?e=test&token=abcdefghij0123456789")).json();
+  assert.equal(m.start_url, "/camera.html?e=test&token=abcdefghij0123456789");
+  assert.equal(m.display, "fullscreen");
+  const bad = await (await req("/api/manifest?e=test&token=<script>")).json();
+  assert.equal(bad.start_url, "/camera.html?e=test");
+});

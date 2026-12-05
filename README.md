@@ -76,3 +76,38 @@ who scanned the QR code can look anyone up.
   edge. Test it on cellular at the venue before the day.
 - **Last-minute changes**: re-upload the CSV. API responses are `no-store`, so
   guests see the change right away.
+
+## Event camera (`/camera.html`)
+
+Guests open it from the seat-finder page ("Share your photos…"), or straight from
+`/camera.html?e=<event>&token=<token>` (the same guest token as the QR). It's an
+installable PWA: Android shows an install button, and on iPhone the guest uses
+Share › Add to Home Screen. The installed app opens full screen and straight
+into the viewfinder.
+
+- **Shutter** sits in the middle at the bottom, like the stock camera apps. The
+  thumbnail on the left shows the last shot and the upload status; the switch
+  button is on the right.
+- **Flash (back camera):** uses the camera's own flash where the browser allows it
+  (Chrome on Android through ImageCapture), and falls back to the torch. iPhone
+  browsers don't give web apps the flash or torch, so the button is hidden there.
+- **Ring light (front camera):** the screen turns white around the preview and
+  flashes fully white at capture. Toggle it with the ring button at top left.
+- **Uploads:** each photo goes to the R2 bucket `hardas-wedding-photos` under
+  `<event>/p/`. Photos wait on the phone (IndexedDB) until there's signal, and
+  retry with backoff. Nothing is lost if guests shoot with no connection.
+- Photos are saved as JPEGs at up to 4032 px on the long edge (about 2–5 MB).
+  The server rejects anything that isn't a JPEG, and anything over 20 MB.
+
+**Getting the photos:** `/admin.html` › Photos shows a gallery, newest first,
+where you can delete any photo. **Save all to a folder…** (Chrome or Edge on a
+computer) writes every photo into a folder you pick. For a very large set, sync
+the bucket with rclone, using an R2 API token (dashboard › R2 › Manage API tokens):
+
+```bash
+rclone copy r2:hardas-wedding-photos/deanna-rohan/p ./wedding-photos --progress
+```
+
+**Cost:** R2 storage is $0.015 per GB a month after the free 10 GB, and
+downloads are free. 150 guests taking 30 photos each is roughly 15 GB, about
+$0.08 a month.

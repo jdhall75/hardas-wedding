@@ -156,3 +156,55 @@ export function safeEqual(a, b) {
 
 export const guestUrl = (origin, event, token) => `${origin}/?e=${event}&token=${token}`;
 
+
+// ---- photos ------------------------------------------------------------------
+
+export const MAX_PHOTO_BYTES = 20 * 1024 * 1024;   // a 12 MP JPEG is ~3-6 MB
+export const PHOTO_PAGE_SIZE = 60;
+const REV_BASE = 9_999_999_999_999;                  // ms; keys sort newest-first
+
+/** True if the bytes start with a JPEG SOI marker (FF D8 FF). */
+export function isJpeg(bytes) {
+  return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+}
+
+/**
+ * R2 key for a new photo. Reverse timestamp so a plain prefix listing returns
+ * newest first:  <event>/p/<13-digit reverse ms>-<rand>.jpg
+ */
+export function photoKey(event, now = Date.now(), rand = newGuestToken().slice(0, 6)) {
+  return `${event}/p/${String(REV_BASE - now).padStart(13, "0")}-${rand}.jpg`;
+}
+
+/** Photographer name from the guest (optional): plain text, 40 chars max. */
+export function cleanUploader(raw) {
+  return String(raw ?? "").replace(/[^\p{L}\p{N} .'\-&]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
+}
+
+/** A key the admin asked for must belong to that event's photo prefix. */
+export function isEventPhotoKey(event, key) {
+  return typeof key === "string" && key.startsWith(`${event}/p/`) && /^[a-z0-9-]+\/p\/\d{13}-[a-z0-9]{6}\.jpg$/.test(key);
+}
+
+/** PWA manifest whose start_url carries the event + token (iOS home-screen apps have their own storage). */
+export function buildManifest(event, token) {
+  const q = `?e=${encodeURIComponent(event)}` + (token ? `&token=${encodeURIComponent(token)}` : "");
+  return {
+    name: "Deanna & Rohan · Event Camera",
+    short_name: "D & R Camera",
+    description: "Take photos at the wedding and share them with the couple.",
+    id: "/camera.html",
+    start_url: `/camera.html${q}`,
+    scope: "/",
+    display: "fullscreen",
+    display_override: ["fullscreen", "standalone"],
+    orientation: "portrait",
+    background_color: "#000000",
+    theme_color: "#2f4a34",
+    icons: [
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
+  };
+}

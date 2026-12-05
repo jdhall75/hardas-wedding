@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="D &amp; R Camera">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" href="/icons/icon-192.png">
+  <!-- manifest link is added by camera.js so start_url carries this event + token -->
+  <title>Deanna &amp; Rohan · Camera</title>
+  <link rel="stylesheet" href="/camera.css">
+  <script src="/camera.js" defer></script>
+</head>
+<body>
+  <div id="stage" class="stage">
+    <video id="viewfinder" playsinline muted autoplay></video>
+    <div id="blink" class="blink" aria-hidden="true"></div>
+  </div>
+
+  <!-- top bar -->
+  <header class="top">
+    <button id="flash" class="icon-btn" type="button" aria-label="Flash off" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+      <span class="slash" aria-hidden="true"></span>
+    </button>
+    <button id="ring" class="icon-btn" type="button" aria-label="Ring light" aria-pressed="true" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/></svg>
+    </button>
+    <p class="brand">Deanna <span>&amp;</span> Rohan</p>
+    <button id="install" class="icon-btn" type="button" aria-label="Install the camera app" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg>
+    </button>
+  </header>
+
+  <!-- bottom controls, laid out like the phone camera apps -->
+  <footer class="controls">
+    <button id="thumb" class="thumb" type="button" aria-label="Upload status">
+      <img id="thumb-img" alt="" hidden>
+      <span id="queue" class="badge" hidden>0</span>
+    </button>
+    <button id="shutter" class="shutter" type="button" aria-label="Take photo">
+      <span class="shutter-inner"></span>
+    </button>
+    <button id="flip" class="icon-btn round" type="button" aria-label="Switch camera">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-3.2l-1.6-2H8.8L7.2 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 12.5a3 3 0 0 1 5.2-2M15 12.5a3 3 0 0 1-5.2 2M14.2 8.6v1.9h-1.9M9.8 16.4v-1.9h1.9"/></svg>
+    </button>
+  </footer>
+
+  <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
+
+  <!-- first launch / errors -->
+  <section id="sheet" class="sheet" hidden>
+    <div class="sheet-card">
+      <p class="script">Say cheese</p>
+      <p id="sheet-text">Every photo you take here goes straight to Deanna &amp; Rohan.</p>
+      <label for="uploader">Your name (optional)</label>
+      <input id="uploader" type="text" autocomplete="name" maxlength="40" placeholder="So they know who took it">
+      <button id="start" type="button" class="primary">Open camera</button>
+      <p id="ios-hint" class="hint" hidden>
+        Tip: tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>, to keep this camera one tap away.
+      </p>
+    </div>
+  </section>
+</body>
+</html>
