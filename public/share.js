@@ -279,16 +279,36 @@ async function refreshPending() {
 }
 
 // ---- album picker: for photos sent after the fact (or without a capture date) -----------
-async function loadAlbums() {
+/**
+ * "Find your seat" only matters around a seated function: show it when the function
+ * going on now (the last to start) or the next one has seating. No schedule = show.
+ */
+function seatingNearby(fns, now = Date.now()) {
+  if (!fns.length) return true;
+  const cur = fns.filter((f) => f.startsAt <= now).pop();
+  const next = fns.find((f) => f.startsAt > now);
+  return !!(cur?.seating || next?.seating);
+}
+
+let schedule = null;
+const applySchedule = () => { $("seat-nav").hidden = !!schedule && !seatingNearby(schedule.functions); };
+
+async function loadSchedule() {
   try {
     const r = await fetch(`/api/event?e=${encodeURIComponent(Photos.EVENT)}`, { headers: { "x-guest-token": Photos.TOKEN } });
-    if (!r.ok) return;
-    const started = (await r.json()).functions.filter((f) => f.startsAt <= Date.now() + 3600e3);
-    if (!started.length) return;
-    $("album").append(...started.map((f) => new Option(f.name, String(f.id))));
-    $("album-field").hidden = false;
-  } catch { /* offline: photos go by when they were taken */ }
+    if (!r.ok) throw new Error(r.status);
+    schedule = await r.json();
+  } catch { /* offline: keep the link, and photos go by when they were taken */ }
+  applySchedule();
+  if (!schedule || $("album").options.length > 1) return;
+  const started = schedule.functions.filter((f) => f.startsAt <= Date.now() + 3600e3);
+  if (!started.length) return;
+  $("album").append(...started.map((f) => new Option(f.name, String(f.id))));
+  $("album-field").hidden = false;
 }
+
+// A page left open moves on with the schedule
+setInterval(applySchedule, 60e3);
 
 // ---- boot ----------------------------------------------------------------------------------------
 (function boot() {
@@ -299,7 +319,7 @@ async function loadAlbums() {
   name.addEventListener("input", () => Photos.setUploader(name.value));
   NameCombo.attach(name, { event: Photos.EVENT, token: Photos.TOKEN, onPick: (v) => Photos.setUploader(v) });
   $("app").hidden = false;
-  loadAlbums();
+  loadSchedule();
   loadGallery().then(() => {
     const first = evGrid.querySelector(".tile");
     if (location.hash === "#latest" && first) g.open(first.dataset.key);
