@@ -139,3 +139,7 @@ main.share header .caps { font-size: 1rem; }
 .switch-row input { width: 1.6rem; height: 1.6rem; margin: 0; flex: none; accent-color: var(--forest); }
 .switch-row label { font-size: 1.1rem; font-weight: 600; cursor: pointer; }
 .gallery-note .switch-hint { font-size: 1rem; color: var(--forest-ink); }
+
+/* Admin: preview of the guest's seat card (seat-view.js) */
+.pv-fn { margin-bottom: 1rem; }
+.preview-card { margin-top: 1rem; padding: 1.5rem 1rem; border: 1px dashed var(--line); background: rgba(251, 248, 241, .6); }

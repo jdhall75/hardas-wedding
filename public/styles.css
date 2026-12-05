@@ -121,13 +121,13 @@ input:focus { outline: none; border-color: var(--forest); box-shadow: 0 0 0 3px 
 }
 
 /* ---- result card (box 2) ---------------------------------------------- */
+.seat-card { text-align: center; }
+.seat-card p { margin: 0; }
 #result {
-  text-align: center;
   margin-top: 1.25rem;
   animation: rise .45s ease-out;
 }
 #result:focus { outline: none; }
-#result p { margin: 0; }
 .guest-name { font-size: 1.45rem; margin-bottom: 1.1rem !important; }
 .label { margin-bottom: .25rem !important; }
 .table-name { font-family: var(--script); font-size: 3.6rem; line-height: 1.15; color: var(--forest); }
@@ -183,8 +183,8 @@ body.kiosk .photo-links, body.kiosk a { display: none !important; }
 #k-ok { background: var(--forest); color: var(--cream); font-weight: 600; }
 
 /* Party name under the guest's name (from the seating list's Party column) */
-#result .party { margin: 0 0 1.1rem; font-size: 1.1rem; font-style: italic; color: var(--forest-ink); }
-#result .guest-name:has(+ .party:not([hidden])) { margin-bottom: .15rem !important; }
+.seat-card .party { margin: 0 0 1.1rem; font-size: 1.1rem; font-style: italic; color: var(--forest-ink); }
+.seat-card .guest-name:has(+ .party:not([hidden])) { margin-bottom: .15rem !important; }
 
 /* ---- watercolor layout (index): bouquets in two corners, translucent boxes ---- */
 /* Mirrors the printed welcome sign: midori3 bleeds off the top-left, midori7

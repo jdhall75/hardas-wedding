@@ -175,6 +175,25 @@
       </div>
     </div>
 
+    <section class="block" aria-labelledby="pv-title">
+      <header><p class="caps">Preview</p><h1 id="pv-title">What guests see</h1></header>
+      <p class="hint">Look someone up the way guests do on the seat page, to check that names, tables,
+        seats and parties read well.</p>
+      <div id="pv-fn-wrap" class="pv-fn" hidden>
+        <label class="caps" for="pv-fn">Seating for</label>
+        <select id="pv-fn"></select>
+      </div>
+      <div class="combo">
+        <label for="pv-name" class="caps">Guest name</label>
+        <input id="pv-name" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false"
+               aria-controls="pv-list" autocomplete="off" autocapitalize="words" spellcheck="false"
+               placeholder="Start typing a name">
+        <ul id="pv-list" role="listbox" aria-label="Matching guests" hidden></ul>
+      </div>
+      <p id="pv-msg" class="hint" role="status"></p>
+      <div id="pv-card" class="seat-card preview-card" aria-label="Seat card preview" role="region" hidden></div>
+    </section>
+
     <section class="block" aria-labelledby="fn-title">
       <header><p class="caps">Schedule</p><h1 id="fn-title">Functions</h1></header>
       <p class="hint">Add each function of the wedding. The guest page follows the schedule: seat search during
@@ -343,6 +362,8 @@
   <script src="/zip.js"></script>
   <script src="/gallery.js"></script>
   <script src="/admin-functions.js"></script>
+  <script src="/seat-view.js"></script>
+  <script src="/admin-preview.js"></script>
   <script src="/admin-photos.js"></script>
   <script src="/admin-team.js"></script>
   <script src="/admin-signin.js"></script>

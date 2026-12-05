@@ -31,6 +31,7 @@ const list = $("suggestions");
 const combo = document.querySelector(".combo");
 const result = $("result");
 const help = $("help");
+result.prepend(SeatView.card());   // seat-view.js: the same card the admin preview shows
 
 let items = [];
 let activeIndex = -1;
@@ -45,11 +46,6 @@ function debounce(fn, ms) {
     clearTimeout(t);
     t = setTimeout(() => fn(...args), ms);
   };
-}
-
-/** Same folding as the server, used only to highlight the matched part. */
-function fold(s) {
-  return s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
 async function fetchSuggestions(q) {
@@ -69,52 +65,13 @@ async function fetchSuggestions(q) {
   }
 }
 
-/** Build a name node with each typed word's prefix in <mark>. */
-function highlight(name, q) {
-  const frag = document.createDocumentFragment();
-  const tokens = fold(q).split(/\s+/).filter(Boolean);
-  const words = name.split(/(\s+|-)/); // keep separators
-  for (const w of words) {
-    const fw = fold(w).replace(/[^\p{L}\p{N}]/gu, "");
-    const tok = tokens.find((t) => fw.startsWith(t));
-    if (tok) {
-      // walk original chars until we've covered tok.length folded alnum chars
-      let n = 0, i = 0;
-      while (i < w.length && n < tok.length) {
-        if (/[\p{L}\p{N}]/u.test(fold(w[i]))) n++;
-        i++;
-      }
-      const m = document.createElement("mark");
-      m.textContent = w.slice(0, i);
-      frag.append(m, w.slice(i));
-    } else {
-      frag.append(w);
-    }
-  }
-  return frag;
-}
-
 function renderSuggestions(results, q) {
   items = results;
   activeIndex = -1;
   list.replaceChildren();
   input.removeAttribute("aria-activedescendant");
 
-  results.forEach((g, i) => {
-    const li = document.createElement("li");
-    li.id = `opt-${i}`;
-    li.setAttribute("role", "option");
-    li.setAttribute("aria-selected", "false");
-    li.dataset.index = i;
-    const name = document.createElement("span");
-    name.className = "nm";
-    name.append(highlight(g.name, q));
-    const tbl = document.createElement("span");
-    tbl.className = "tbl";
-    tbl.textContent = g.table;
-    li.append(name, tbl);
-    list.append(li);
-  });
+  list.append(...results.map((g, i) => SeatView.option(g, q, i)));
 
   const open = results.length > 0;
   list.hidden = !open;
@@ -178,17 +135,7 @@ async function selectGuest(id) {
 }
 
 function showResult(g) {
-  result.querySelector(".guest-name").textContent = g.name;
-  const party = result.querySelector(".party");
-  party.textContent = g.party || "";
-  party.hidden = !g.party;
-  result.querySelector(".table-name").textContent = g.table;
-  const seat = result.querySelector(".seat");
-  seat.textContent = g.seat ? `Seat ${g.seat}` : "";
-  seat.hidden = !g.seat;
-  const mates = result.querySelector(".tablemates");
-  mates.textContent = g.tablemates?.length ? `Joining you: ${g.tablemates.join(", ")}` : "";
-  mates.hidden = !g.tablemates?.length;
+  SeatView.fill(result, g);
 
   combo.hidden = true;
   help.hidden = true;
