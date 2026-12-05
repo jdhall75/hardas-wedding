@@ -223,12 +223,19 @@ export default {
       const isSearch = path === "/api/search" && method === "GET";
       const guestMatch = method === "GET" ? GUEST_PATH_RE.exec(path) : null;
       const isPhotoUpload = path === "/api/photos" && method === "POST";
-      if (isSearch || guestMatch || isPhotoUpload) {
+      const isClientLog = path === "/api/log" && method === "POST";
+      if (isSearch || guestMatch || isPhotoUpload || isClientLog) {
         const supplied = request.headers.get("x-guest-token") || url.searchParams.get("token");
         if (!(await checkGuest(db, event, supplied))) {
           return json({ error: "invalid or missing guest token" }, 403);
         }
         if (isPhotoUpload) return uploadPhoto(request, env, event);
+        if (isClientLog) {
+          // Phone-side errors (e.g. a photo that couldn't be saved), visible in the Worker's logs
+          const text = (await request.text()).slice(0, 2000);
+          console.warn(JSON.stringify({ clientError: text, event, ua: request.headers.get("user-agent") }));
+          return new Response(null, { status: 204 });
+        }
         if (isSearch) {
           return json({ results: await search(db, event, url.searchParams.get("q") ?? "") });
         }

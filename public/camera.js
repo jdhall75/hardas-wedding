@@ -148,8 +148,25 @@ let encId = 0;
 const encWaiters = new Map();
 encoder?.addEventListener("message", (e) => {
   const w = encWaiters.get(e.data.id); encWaiters.delete(e.data.id);
-  e.data.error ? w?.rej(new Error(e.data.error)) : w?.res({ blob: e.data.blob, thumb: e.data.thumb });
+  if (!e.data.error) return w?.res({ blob: e.data.blob, thumb: e.data.thumb });
+  const err = new Error(`encoder: ${e.data.error}`);
+  err.frame = e.data.bitmap;                 // handed back so we can still save it another way
+  w?.rej(err);
 });
+
+/** Send a phone-side error to the server logs (best effort, never throws). */
+function reportError(where, err) {
+  try {
+    fetch(`/api/log?e=${encodeURIComponent(EVENT)}`, {
+      method: "POST", keepalive: true,
+      headers: { "x-guest-token": TOKEN, "content-type": "text/plain" },
+      body: `${where}: ${err?.name || ""} ${err?.message || err}`.slice(0, 1500),
+    }).catch(() => {});
+  } catch {}
+}
+
+/** iPhone Safari caps total canvas memory: free a canvas's pixels as soon as we're done. */
+const release = (c) => { if (c instanceof HTMLCanvasElement) { c.width = 0; c.height = 0; } };
 
 /** Grab the current frame as fast as possible (ImageBitmap, or a canvas fallback). */
 async function snapFrame() {
@@ -179,7 +196,9 @@ async function overlayBitmap(id, w, h) {
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
   drawOverlay(c.getContext("2d"), id, w, h);
-  const bmp = canBitmap ? await createImageBitmap(c) : c;
+  let bmp = c;
+  if (canBitmap) { bmp = await createImageBitmap(c); release(c); }
+  if (overlayCache.bmp && overlayCache.bmp !== bmp) { overlayCache.bmp.close?.(); release(overlayCache.bmp); }
   overlayCache = { key, bmp };
   return bmp;
 }
@@ -196,29 +215,60 @@ async function encodeFrame(frame, { mirror, aspect, filterId, rotate = 0 }) {
   const W = turned ? height : width, H = turned ? width : height;   // saved photo size
   const overlay = await overlayBitmap(filterId, W, H);
   if (encoder && frame instanceof ImageBitmap && (!overlay || overlay instanceof ImageBitmap)) {
-    const id = ++encId;
-    return new Promise((res, rej) => {
-      encWaiters.set(id, { res, rej });
-      encoder.postMessage({ id, bitmap: frame, mirror, crop, width, height, rotate, overlay, quality: JPEG_QUALITY }, [frame]);
-    });
+    try {
+      // The worker gets its own copy of the overlay, handed over (not cloned): Safari
+      // refuses to clone an ImageBitmap into a worker, and the cached one stays here.
+      const ov = overlay ? await createImageBitmap(overlay) : null;
+      const id = ++encId;
+      return await new Promise((res, rej) => {
+        encWaiters.set(id, { res, rej });
+        try {
+          encoder.postMessage({ id, bitmap: frame, mirror, crop, width, height, rotate, overlay: ov, quality: JPEG_QUALITY },
+                              ov ? [frame, ov] : [frame]);
+        } catch (err) { encWaiters.delete(id); rej(err); }   // nothing was handed over: frame still ours
+      });
+    } catch (err) {
+      reportError("encode-worker", err);
+      if (err.frame) frame = err.frame;
+      if (!frame || !frame.width) throw err;                 // frame is gone: nothing to fall back with
+    }
   }
-  // Main-thread fallback (older Safari): still runs after the shutter has been released
+  // Main thread (older Safari, or the worker failed). If the phone is short on canvas
+  // memory, try once more at a smaller size rather than lose the photo.
+  try {
+    return await encodeOnMain(frame, { mirror, crop, width, height, rotate, overlay });
+  } catch (err) {
+    reportError("encode-main", err);
+    const s2 = Math.min(1, 2048 / Math.max(width, height));
+    return encodeOnMain(frame, { mirror, crop, width: Math.round(width * s2), height: Math.round(height * s2), rotate, overlay });
+  } finally {
+    frame.close?.(); release(frame);
+  }
+}
+
+async function encodeOnMain(frame, { mirror, crop, width, height, rotate, overlay }) {
+  const turned = Math.abs(rotate) === 90;
+  const W = turned ? height : width, H = turned ? width : height;
   const canvas = document.createElement("canvas");
-  canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext("2d");
-  ctx.save();
-  ctx.translate(W / 2, H / 2);
-  ctx.rotate((rotate * Math.PI) / 180);
-  if (mirror) ctx.scale(-1, 1);
-  ctx.drawImage(frame, crop.sx, crop.sy, crop.sw, crop.sh, -width / 2, -height / 2, width, height);
-  ctx.restore();
-  frame.close?.();
-  if (overlay) ctx.drawImage(overlay, 0, 0, W, H);
-  const t = Math.min(1, 400 / Math.max(W, H));
   const small = document.createElement("canvas");
-  small.width = Math.round(W * t); small.height = Math.round(H * t);
-  small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
-  return { blob: await toJpeg(canvas), thumb: await toJpeg(small) };
+  try {
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error(`no canvas context at ${W}x${H}`);
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate((rotate * Math.PI) / 180);
+    if (mirror) ctx.scale(-1, 1);
+    ctx.drawImage(frame, crop.sx, crop.sy, crop.sw, crop.sh, -width / 2, -height / 2, width, height);
+    ctx.restore();
+    if (overlay) ctx.drawImage(overlay, 0, 0, W, H);
+    const t = Math.min(1, 400 / Math.max(W, H));
+    small.width = Math.round(W * t); small.height = Math.round(H * t);
+    small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
+    return { blob: await toJpeg(canvas), thumb: await toJpeg(small) };
+  } finally {
+    release(canvas); release(small);
+  }
 }
 
 /** Tiny thumbnail straight from the frame: no full-size JPEG decode. */
@@ -233,6 +283,7 @@ function thumbFromFrame(frame, mirror) {
   ctx.drawImage(frame, (size - w) / 2, (size - h) / 2, w, h);
   thumbImg.src = c.toDataURL("image/jpeg", 0.7);
   thumbImg.hidden = false;
+  release(c);
 }
 
 function toJpeg(canvas) {
@@ -321,10 +372,16 @@ async function takePhoto() {
     const frame = shot.frame ?? (await decodeBlob(shot.blob));
     thumbFromFrame(frame, mirror);
     const { blob, thumb } = await encodeFrame(frame, { mirror, aspect, filterId, rotate });
-    await Photos.galleryAdd({ blob, thumb, takenAt, camera: cameraUsed, filter: filterId });
+    try {
+      await Photos.galleryAdd({ blob, thumb, takenAt, camera: cameraUsed, filter: filterId });
+    } catch (err) {
+      err.message = `store: ${err.message}`;
+      throw err;
+    }
     firstSaveHint();
   } catch (err) {
     console.warn(err);
+    reportError("save", err);
     toast("Couldn't save that one. Try again.");
   } finally {
     processing--; refreshBadge();

@@ -24,3 +24,7 @@ migrations_dir = "migrations"
 [[r2_buckets]]
 binding = "PHOTOS"
 bucket_name = "hardas-wedding-photos"
+
+# Keep Worker logs (incl. phone-side errors sent to /api/log) in the dashboard
+[observability]
+enabled = true

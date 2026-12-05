@@ -170,3 +170,10 @@ To leave, do the same five taps and enter the code. Five wrong codes lock it for
 For a fully locked tablet, also use the OS lock: **Guided Access** on iPad
 (Settings › Accessibility) or **App pinning** on Android (Settings › Security).
 These stop guests from leaving the browser.
+
+## Phone-side errors
+
+If a phone can't save or encode a photo, the camera retries a simpler way (on the main
+thread, then at a smaller size) and reports what went wrong to `POST /api/log`. Those
+reports show in the Worker's logs: Cloudflare dashboard › Workers › hardas-wedding › Logs,
+or live with `npx wrangler tail`. Look for `clientError`.
