@@ -142,4 +142,6 @@ main.share header .caps { font-size: 1rem; }
 
 /* Admin: preview of the guest's seat card (seat-view.js) */
 .pv-fn { margin-bottom: 1rem; }
+.pv-fn label { display: block; margin-bottom: .35rem; }
+.pv-fn select { width: 100%; }
 .preview-card { margin-top: 1rem; padding: 1.5rem 1rem; border: 1px dashed var(--line); background: rgba(251, 248, 241, .6); }

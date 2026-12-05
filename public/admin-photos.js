@@ -16,7 +16,7 @@
   const folderOf = (p) => (Schedule.fns.length ? albumOf(p).replace(/[\\/:*?"<>|]+/g, "-") : "");
 
   const timeOf = (p) => new Date(p.takenAt || p.uploaded);
-  const hhmm = (p) => timeOf(p).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const hhmm = (p) => EventTime.format(timeOf(p), Schedule.tz, { hour: "numeric", minute: "2-digit" });   // event's zone
   const SOURCE = { library: "From the guest's own camera roll", front: "Taken with the event camera", back: "Taken with the event camera" };
 
   // ---- photos need the admin header, so they're fetched as blobs -------------------------

@@ -370,6 +370,20 @@ test("guest gallery: no names or times, private and hidden photos left out, grou
   assert.equal((await img(sent[4], "t")).status, 404);
 });
 
+test("event time zone: set, cleared, shown to admin and guests", async () => {
+  const E = "tzone";
+  await load(SAMPLE, E);
+  const get = async () => (await (await req(`/api/admin/functions?e=${E}`, { headers: AUTH })).json()).tz;
+  assert.equal(await get(), null);
+  assert.equal((await jsonReq(`/api/admin/timezone?e=${E}`, "PUT", { tz: "Nowhere/Land" })).status, 400);
+  assert.equal((await (await jsonReq(`/api/admin/timezone?e=${E}`, "PUT", { tz: "America/Los_Angeles" })).json()).tz, "America/Los_Angeles");
+  assert.equal(await get(), "America/Los_Angeles");
+  const ev = await (await guest(`/api/event?e=${E}`, E)).json();
+  assert.equal(ev.tz, "America/Los_Angeles");
+  await jsonReq(`/api/admin/timezone?e=${E}`, "PUT", { tz: null });
+  assert.equal(await get(), null);
+});
+
 test("photo albums: function windows, Unsorted, moving photos between albums", async () => {
   const E = "albums";
   await load(SAMPLE, E);

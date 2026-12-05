@@ -309,3 +309,10 @@ export function functionRange(fns, id) {
 
 /** Small preview stored next to each photo: <event>/t/<same name>. */
 export const thumbKeyFor = (key) => key.replace("/p/", "/t/");
+
+/** An IANA time zone name the runtime knows (e.g. "America/Los_Angeles"), or null. */
+export function cleanTimeZone(tz) {
+  if (typeof tz !== "string" || !tz || tz.length > 64) return null;
+  try { return new Intl.DateTimeFormat("en-US", { timeZone: tz }).resolvedOptions().timeZone; }
+  catch { return null; }
+}

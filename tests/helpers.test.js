@@ -3,10 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeName, normalizeEvent, parseCsv, parseGuestCsv, newGuestToken, safeEqual, TOKEN_LEN,
-  parseFunctionInput, functionWindow, functionTaken,
+  parseFunctionInput, functionWindow, functionTaken, cleanTimeZone,
 } from "../src/lib.js";
 import { readFileSync } from "node:fs";
 // public/exif.js is a classic browser script: run it and take the global it defines
+const EventTime = new Function(`${readFileSync(new URL("../public/event-time.js", import.meta.url), "utf8")}; return EventTime;`)();
 const Exif = new Function(`${readFileSync(new URL("../public/exif.js", import.meta.url), "utf8")}; return Exif;`)();
 
 test("normalizeName", () => {
@@ -148,4 +149,24 @@ test("EXIF capture date for library photos", () => {
   assert.equal(Exif.takenAt(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2])), null);   // no EXIF
   assert.equal(Exif.takenAt(new Uint8Array([1, 2, 3, 4])), null);                       // not a JPEG
   assert.equal(Exif.takenAt(exifJpeg("2026:12:12 19:30:05").slice(0, 40)), null);      // cut short
+});
+
+test("event time zone: valid names only; times shown and typed in the event's zone", () => {
+  assert.equal(cleanTimeZone("America/Los_Angeles"), "America/Los_Angeles");
+  assert.equal(cleanTimeZone("Mars/Olympus"), null);
+  assert.equal(cleanTimeZone(""), null);
+  const LA = "America/Los_Angeles", NY = "America/New_York";
+  const mehndi = Date.UTC(2026, 11, 10, 15, 0);                 // 7:00am Pacific, 10:00am Eastern
+  assert.equal(EventTime.toInput(mehndi, LA), "2026-12-10T07:00");
+  assert.equal(EventTime.toInput(mehndi, NY), "2026-12-10T10:00");
+  assert.equal(EventTime.fromInput("2026-12-10T07:00", LA), mehndi);
+  assert.equal(EventTime.fromInput("2026-12-10T10:00", NY), mehndi);
+  assert.ok(Number.isNaN(EventTime.fromInput("", LA)));
+  assert.match(EventTime.format(mehndi, LA, { hour: "numeric", minute: "2-digit" }), /7:00/);
+  // late evening Pacific is already the next day in UTC
+  assert.ok(EventTime.sameDay(Date.UTC(2026, 11, 13, 19, 30), Date.UTC(2026, 11, 14, 5, 30), LA));
+  assert.ok(!EventTime.sameDay(Date.UTC(2026, 11, 13, 19, 30), Date.UTC(2026, 11, 14, 5, 30), NY));
+  // across the March DST change
+  assert.equal(EventTime.fromInput("2027-03-14T12:00", LA), Date.UTC(2027, 2, 14, 19, 0));
+  assert.equal(EventTime.zoneName(LA), "Pacific Time");
 });

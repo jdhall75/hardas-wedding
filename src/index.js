@@ -31,7 +31,8 @@
  *   GET  /api/admin/stats?e=&f=             -> counts + current guest_url
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
  *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
- *   GET  /api/admin/functions?e=            -> schedule (+ guest counts)
+ *   GET  /api/admin/functions?e=            -> schedule (+ guest counts) and the event's time zone
+ *   PUT  /api/admin/timezone?e=             -> {tz: IANA name, or null for "each device's own"}
  *   POST /api/admin/functions?e=            -> add {name, startsAt, endsAt?, seating}
  *   PUT  /api/admin/function?e=&id=         -> edit
  *   DELETE /api/admin/function?e=&id=       -> remove (and its seating list)
@@ -51,6 +52,7 @@ import {
   newGuestToken, safeEqual, guestUrl,
   MAX_PHOTO_BYTES, PHOTO_PAGE_SIZE, isJpeg, photoKey, cleanUploader, isEventPhotoKey, buildManifest,
   MAX_FUNCTIONS, GALLERY_OPEN_DAYS, parseFunctionInput, functionRange, functionWindow, functionTaken, thumbKeyFor,
+  cleanTimeZone,
 } from "./lib.js";
 import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeLogin } from "./auth.js";
 
@@ -148,6 +150,21 @@ async function saveFunction(request, db, event, id) {
     id = r.meta.last_row_id;
   }
   return json({ ok: true, id, functions: await adminFunctions(db, event) });
+}
+
+async function getTimeZone(db, event) {
+  return (await db.prepare("SELECT tz FROM events WHERE event = ?1").bind(event).first())?.tz ?? null;
+}
+
+async function setTimeZone(request, db, event) {
+  const body = await request.json().catch(() => null);
+  const tz = body?.tz == null || body.tz === "" ? null : cleanTimeZone(body.tz);
+  if (body?.tz && !tz) return json({ error: "unknown time zone" }, 400);
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()),
+    db.prepare("UPDATE events SET tz = ?2 WHERE event = ?1").bind(event, tz),
+  ]);
+  return json({ tz });
 }
 
 async function adminFunctions(db, event) {
@@ -536,7 +553,7 @@ export default {
         switch (route) {
           case "GET /api/event": {
             const fns = await listFunctions(db, event);
-            return json({ functions: fns, galleryOpen: galleryOpen(fns), now: Date.now() });
+            return json({ functions: fns, galleryOpen: galleryOpen(fns), now: Date.now(), tz: await getTimeZone(db, event) });
           }
           case "GET /api/search":
             return json({ results: await search(db, event, intParam(url.searchParams.get("f")), url.searchParams.get("q") ?? "") });
@@ -595,7 +612,8 @@ export default {
           }
           case "POST /api/admin/upload": return upload(request, db, event, fn, url.origin);
           case "GET /api/admin/stats": return json(await stats(db, event, fn, url.origin));
-          case "GET /api/admin/functions": return json({ functions: await adminFunctions(db, event) });
+          case "GET /api/admin/functions": return json({ functions: await adminFunctions(db, event), tz: await getTimeZone(db, event) });
+          case "PUT /api/admin/timezone": return setTimeZone(request, db, event);
           case "POST /api/admin/functions": return saveFunction(request, db, event, 0);
           case "PUT /api/admin/function": {
             const id = intParam(url.searchParams.get("id"));

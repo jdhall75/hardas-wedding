@@ -198,8 +198,13 @@
       <header><p class="caps">Schedule</p><h1 id="fn-title">Functions</h1></header>
       <p class="hint">Add each function of the wedding. The guest page follows the schedule: seat search during
         functions with seating, photos the rest of the time. Photos are filed in an album for the function they were taken at. You can move them to another album.
-        Times are in this device's time zone.</p>
+        Times are in the event's time zone, set below.</p>
       <div class="row"><button id="fn-load" type="button" class="ghost">Load schedule</button></div>
+      <div id="fn-tz-wrap" class="pv-fn" hidden>
+        <label class="caps" for="fn-tz">Time zone of the venue</label>
+        <select id="fn-tz" aria-describedby="fn-tz-note"></select>
+        <p id="fn-tz-note" class="hint"></p>
+      </div>
       <p id="fn-status" class="caps" role="status" style="text-align:center"></p>
       <ul id="fn-list" aria-label="Functions"></ul>
       <form id="fn-form" hidden>
@@ -361,6 +366,7 @@
   </script>
   <script src="/zip.js"></script>
   <script src="/gallery.js"></script>
+  <script src="/event-time.js"></script>
   <script src="/admin-functions.js"></script>
   <script src="/seat-view.js"></script>
   <script src="/admin-preview.js"></script>
