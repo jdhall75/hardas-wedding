@@ -150,3 +150,23 @@ The script removes the backdrop while keeping clear glass see-through, then crop
 artwork. The names and date are drawn on top by `overlays.js` (`TOAST_ART` holds the bowl
 positions in the image's pixels; `WEDDING` holds the surname and date). To swap the art,
 run the script on the new image, then update the size and positions in `TOAST_ART`.
+
+## Kiosk mode (tablet at the venue)
+
+Open the guest link on the tablet, then tap **Welcome** five times quickly (or press
+Ctrl+Shift+K on a keyboard). Choose a 4–8 digit exit code and kiosk mode turns on:
+
+- Only the name search and the result remain: no camera, photo or other links,
+  no long-press menus or text selection.
+- A result clears itself after 30 seconds (and any half-typed name after a minute
+  idle), with the keyboard down, ready for the next guest.
+- The screen stays awake, and on Android it goes fullscreen.
+- It survives reloads. It is stored on that tablet only, and only a salted hash of
+  the code is kept.
+
+To leave, do the same five taps and enter the code. Five wrong codes lock it for
+30 seconds. Forgot the code? Clear the site's data in the browser settings.
+
+For a fully locked tablet, also use the OS lock: **Guided Access** on iPad
+(Settings › Accessibility) or **App pinning** on Android (Settings › Security).
+These stop guests from leaving the browser.

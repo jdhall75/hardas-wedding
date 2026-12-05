@@ -161,3 +161,20 @@ input:focus { outline: none; border-color: var(--forest); box-shadow: 0 0 0 3px 
 @media (max-width: 360px) {
   .welcome { font-size: 3.5rem; } .name { font-size: 2.9rem; }
 }
+
+/* ---- kiosk mode (tablet at the venue): search only ---- */
+body.kiosk { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+body.kiosk input { -webkit-user-select: text; user-select: text; }
+body.kiosk .photo-links, body.kiosk a { display: none !important; }
+.kiosk-dialog { border: 1px solid var(--line); background: var(--card, #fbf8f1); color: var(--forest-ink, #1f3324);
+  padding: 1.5rem; width: min(92vw, 26rem); border-radius: 4px; }
+.kiosk-dialog::backdrop { background: rgba(20, 30, 22, .6); }
+.kiosk-dialog h2 { margin: 0 0 .5rem; font-size: 1.4rem; font-weight: 600; }
+.kiosk-dialog p { margin: 0 0 1rem; font-size: 1.05rem; }
+.kiosk-dialog label { display: block; margin-bottom: .35rem; font-size: 1rem; }
+.kiosk-dialog input { width: 100%; font-size: 1.5rem; letter-spacing: .3em; text-align: center; min-height: 52px; }
+.kiosk-dialog .k-msg { min-height: 1.4em; margin: .5rem 0; color: #8e1b1b; }
+.k-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.k-buttons button { font: inherit; font-size: 1.1rem; min-height: 52px; border: 1px solid var(--forest); cursor: pointer; }
+#k-cancel { background: transparent; color: var(--forest-ink, #1f3324); }
+#k-ok { background: var(--forest); color: var(--cream); font-weight: 600; }

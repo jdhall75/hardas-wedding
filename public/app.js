@@ -190,6 +190,7 @@ function showResult(g) {
   help.hidden = true;
   result.hidden = false;
   result.focus();
+  document.dispatchEvent(new CustomEvent("seat:shown"));
 }
 
 function reset() {
