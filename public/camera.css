@@ -189,6 +189,33 @@ body.sheet-open .filters, body.sheet-open .controls, body.sheet-open .top { visi
   .blink.go { animation: none; }
 }
 
+/* ---- tilt: layout stays put, icons and labels turn (like the stock camera) */
+:root { --ui-rot: 0deg; }
+.icon-btn svg, .badge, .chip, #flash .slash {
+  transition: transform .3s ease;
+}
+.icon-btn svg { transform: rotate(var(--ui-rot)); }
+#flash .slash { transform: rotate(calc(-45deg + var(--ui-rot))); }
+.badge { transform: rotate(var(--ui-rot)); }
+.chip .short { display: none; }
+body.sideways .chip .long { display: none; }
+body.sideways .chip .short { display: inline; }
+body.sideways .chip, body.upside-down .chip { transform: rotate(var(--ui-rot)); }
+/* turned labels stand taller than the row, so give the row room (and let swipes pass through it) */
+body.sideways .filters {
+  gap: 6px; padding-top: 36px; padding-bottom: 36px;
+  bottom: calc(env(safe-area-inset-bottom) + 98px); pointer-events: none;
+}
+body.sideways .chip { pointer-events: auto; }
+body.sideways .chip { min-width: 44px; padding: 8px 14px; }
+body.sideways .top .brand { visibility: hidden; }
+body.sideways .toast, body.upside-down .toast {
+  bottom: auto; top: 45%; transform: translate(-50%, -50%) rotate(var(--ui-rot));
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn svg, .badge, .chip, #flash .slash { transition: none; }
+}
+
 /* ---- landscape: full-screen viewfinder, controls float over it ------------ */
 /* Turning the phone sideways for a group shot: the preview fills the screen,
    the shutter column sits on the right like the stock camera apps, filters on top. */

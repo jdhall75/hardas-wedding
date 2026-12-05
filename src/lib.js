@@ -198,7 +198,7 @@ export function buildManifest(event, token) {
     scope: "/",
     display: "fullscreen",
     display_override: ["fullscreen", "standalone"],
-    orientation: "any",
+    orientation: "portrait",
     background_color: "#000000",
     theme_color: "#2f4a34",
     icons: [

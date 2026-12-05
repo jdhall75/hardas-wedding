@@ -194,28 +194,32 @@ async function overlayBitmap(id, w, h) {
  * Frame -> JPEG blob: cropped to what the viewfinder showed, mirrored for selfies,
  * filter baked in. Encodes off-thread when possible.
  */
-async function encodeFrame(frame, { mirror, aspect, filterId }) {
+async function encodeFrame(frame, { mirror, aspect, filterId, rotate = 0 }) {
   const crop = centerCrop(frame.width, frame.height, aspect);
   const scale = Math.min(1, MAX_EDGE / Math.max(crop.sw, crop.sh));
   const width = Math.round(crop.sw * scale), height = Math.round(crop.sh * scale);
-  const overlay = await overlayBitmap(filterId, width, height);
+  const turned = Math.abs(rotate) === 90;
+  const W = turned ? height : width, H = turned ? width : height;   // saved photo size
+  const overlay = await overlayBitmap(filterId, W, H);
   if (encoder && frame instanceof ImageBitmap && (!overlay || overlay instanceof ImageBitmap)) {
     const id = ++encId;
     return new Promise((res, rej) => {
       encWaiters.set(id, { res, rej });
-      encoder.postMessage({ id, bitmap: frame, mirror, crop, width, height, overlay, quality: JPEG_QUALITY }, [frame]);
+      encoder.postMessage({ id, bitmap: frame, mirror, crop, width, height, rotate, overlay, quality: JPEG_QUALITY }, [frame]);
     });
   }
   // Main-thread fallback (older Safari): still runs after the shutter has been released
   const canvas = document.createElement("canvas");
-  canvas.width = width; canvas.height = height;
+  canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext("2d");
   ctx.save();
-  if (mirror) { ctx.translate(width, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(frame, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, width, height);
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate((rotate * Math.PI) / 180);
+  if (mirror) ctx.scale(-1, 1);
+  ctx.drawImage(frame, crop.sx, crop.sy, crop.sw, crop.sh, -width / 2, -height / 2, width, height);
   ctx.restore();
   frame.close?.();
-  if (overlay) ctx.drawImage(overlay, 0, 0, width, height);
+  if (overlay) ctx.drawImage(overlay, 0, 0, W, H);
   return toJpeg(canvas);
 }
 
@@ -288,6 +292,7 @@ async function takePhoto() {
   const mirror = facing === "user";
   const cameraUsed = facing;
   const filterId = filter;
+  const rotate = tilt;                       // phone held sideways -> save the photo upright
   const aspect = frameEl.clientWidth / frameEl.clientHeight || 3 / 4;   // what the viewfinder shows
   let shot;
   const plain = !(facing === "environment" && flashOn && canFlash()) && !(facing === "user" && ringOn);
@@ -317,7 +322,7 @@ async function takePhoto() {
   try {
     const frame = shot.frame ?? (await decodeBlob(shot.blob));
     thumbFromFrame(frame, mirror);
-    const blob = await encodeFrame(frame, { mirror, aspect, filterId });
+    const blob = await encodeFrame(frame, { mirror, aspect, filterId, rotate });
     await queueAdd({ blob, takenAt, camera: cameraUsed });
   } catch (err) {
     console.warn(err);
@@ -418,7 +423,8 @@ for (const f of FILTERS) {
   b.className = "chip";
   b.dataset.id = f.id;
   b.setAttribute("role", "radio");
-  b.textContent = f.label;
+  b.setAttribute("aria-label", f.label);
+  b.innerHTML = `<span class="long">${f.label}</span><span class="short" aria-hidden="true">${f.short ?? f.label}</span>`;
   b.addEventListener("click", () => setFilter(f.id));
   filtersEl.append(b);
 }
@@ -456,9 +462,56 @@ function drawPreview() {
     const w = Math.round(frameEl.clientWidth * dpr), h = Math.round(frameEl.clientHeight * dpr);
     if (!w || !h) return;
     if (overlayEl.width !== w || overlayEl.height !== h) { overlayEl.width = w; overlayEl.height = h; }
-    drawOverlay(overlayEl.getContext("2d"), filter, w, h);
+    const ctx = overlayEl.getContext("2d");
+    if (!tilt) { drawOverlay(ctx, filter, w, h); return; }
+    // Sideways: lay the filter out for the upright (landscape) photo, then turn it onto the screen
+    const turned = Math.abs(tilt) === 90;
+    const PW = turned ? h : w, PH = turned ? w : h;
+    const tmp = document.createElement("canvas");
+    tmp.width = PW; tmp.height = PH;
+    drawOverlay(tmp.getContext("2d"), filter, PW, PH);
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate((-tilt * Math.PI) / 180);
+    ctx.drawImage(tmp, -PW / 2, -PH / 2);
+    ctx.restore();
   });
 }
+
+// ---- tilt: the layout stays put like the stock camera; icons and labels turn ----
+// `tilt` is how far the phone is turned relative to the screen's own orientation:
+// 0 upright, -90 turned left (shutter on the right), 90 turned right, 180 upside down.
+// When the browser rotates the page itself (iOS, or no orientation lock), it cancels out
+// to 0 and the landscape CSS layout takes over instead.
+let tilt = 0, physical = 0;
+const screenAngle = () => Number(screen.orientation?.angle ?? window.orientation ?? 0) || 0;
+const norm = (a) => { a = ((a % 360) + 540) % 360 - 180; return a === -180 ? 180 : a; };
+
+function applyTilt() {
+  const next = norm(physical + screenAngle());
+  if (next === tilt) return;
+  tilt = next;
+  document.documentElement.style.setProperty("--ui-rot", `${-tilt}deg`);
+  document.body.classList.toggle("sideways", Math.abs(tilt) === 90);
+  document.body.classList.toggle("upside-down", tilt === 180);
+  drawPreview();
+}
+
+addEventListener("devicemotion", (e) => {
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x == null || g.y == null) return;
+  const sign = isIOS ? -1 : 1;                       // iOS reports gravity with the opposite sign
+  const x = g.x * sign, y = g.y * sign;
+  if (Math.hypot(x, y) < 5) return;                  // lying flat: keep the last orientation
+  const a = (Math.atan2(x, y) * 180) / Math.PI;      // 0 upright, 90 turned left, -90 turned right
+  const snapped = Math.round(a / 90) * 90;
+  if (Math.abs(a - snapped) > 30) return;            // in between: wait (hysteresis)
+  physical = norm(-snapped);
+  applyTilt();
+});
+screen.orientation?.addEventListener?.("change", applyTilt);
+addEventListener("orientationchange", applyTilt);
 new ResizeObserver(drawPreview).observe(frameEl);
 overlayFontsReady.then(drawPreview);
 
@@ -467,7 +520,9 @@ let swipe = null;
 frameEl.addEventListener("pointerdown", (e) => { swipe = { x: e.clientX, y: e.clientY }; });
 frameEl.addEventListener("pointerup", (e) => {
   if (!swipe) return;
-  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  // Swipe direction as the guest sees it (turn the screen vector by the phone's tilt)
+  const sx = e.clientX - swipe.x, sy = e.clientY - swipe.y, r = (tilt * Math.PI) / 180;
+  const dx = Math.round(sx * Math.cos(r) - sy * Math.sin(r)), dy = Math.round(sx * Math.sin(r) + sy * Math.cos(r));
   swipe = null;
   if (Math.abs(dx) < 50 || Math.abs(dy) > Math.abs(dx)) return;
   const i = FILTERS.findIndex((f) => f.id === filter);
@@ -541,7 +596,9 @@ async function begin() {
   sheet.hidden = true;
   document.body.classList.remove("sheet-open");
   if (!isStandalone && document.documentElement.requestFullscreen && !isIOS) {
-    document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+    document.documentElement.requestFullscreen({ navigationUI: "hide" })
+      .then(() => screen.orientation?.lock?.("portrait"))
+      .catch(() => {});
   }
   try {
     await startCamera();

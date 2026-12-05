@@ -5,7 +5,7 @@
 
 const FILTERS = [
   { id: "none", label: "None" },
-  { id: "congrats", label: "Congratulations" },
+  { id: "congrats", label: "Congratulations", short: "Congrats" },
   { id: "rings", label: "Rings" },
 ];
 
