@@ -32,7 +32,9 @@ function drawOverlay(ctx, id, w, h) {
 function drawCongrats(ctx, w, h) {
   const base = Math.min(w, h * 0.75);
 
-  // Lay out the lettering first, so the shadow can be fitted to it
+  // No band or fade over the photo: each letter carries its own dark halo instead
+  // (a wide soft shadow plus a tight one), so the cream stays legible on light
+  // backgrounds without darkening the faces behind it.
   const capsSize = base * 0.045;
   const capsY = h - h * 0.075;
   let size = base * 0.19;
@@ -41,37 +43,33 @@ function drawCongrats(ctx, w, h) {
   const measured = ctx.measureText("Congratulations").width;
   if (measured > maxW) { size *= maxW / measured; ctx.font = `${size}px ${SCRIPT_FONT}`; }
   const baseline = capsY - capsSize * 1.3 - size * 0.42;        // clears the "g" descender
-  const scriptTop = baseline - size * 0.85;                      // top of the tall C and l
-
-  // Soft, neutral (not green) shadow, only behind the lettering: no colour cast on
-  // faces, and it fades in just above the words. Dark enough there that the cream
-  // lettering keeps WCAG contrast over a white dress or a bright window (see tests).
-  const top = Math.max(0, scriptTop - h * 0.09);
-  const fade = ctx.createLinearGradient(0, top, 0, h);
-  const at = (y) => Math.min(1, Math.max(0, (y - top) / (h - top)));
-  fade.addColorStop(0, "rgba(0, 0, 0, 0)");
-  fade.addColorStop(at(scriptTop), "rgba(0, 0, 0, 0.5)");
-  fade.addColorStop(at(capsY - capsSize * 1.2), "rgba(0, 0, 0, 0.62)");
-  fade.addColorStop(1, "rgba(0, 0, 0, 0.66)");
-  ctx.fillStyle = fade;
-  ctx.fillRect(0, top, w, h - top);
 
   ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = CREAM;
-  ctx.shadowColor = "rgba(0, 0, 0, 0.7)";
-  ctx.shadowBlur = base * 0.018;
-  ctx.shadowOffsetY = base * 0.002;
-  ctx.fillText("Congratulations", w / 2, baseline);
+  ctx.shadowOffsetY = 0;
+  const halo = (blur, alpha, draw) => {
+    ctx.shadowColor = `rgba(0, 0, 0, ${alpha})`;
+    ctx.shadowBlur = blur;
+    draw();
+  };
+  const script = () => ctx.fillText("Congratulations", w / 2, baseline);
+  halo(base * 0.03, 0.55, script);        // soft glow around the words
+  halo(base * 0.008, 0.9, script);       // tight edge, keeps thin strokes crisp
 
   // DEANNA & ROHAN in letter-spaced serif caps, with a fine rule either side
   ctx.font = `${capsSize}px ${SERIF_FONT}`;
-  ctx.shadowBlur = base * 0.01;
-  const textW = spacedText(ctx, "DEANNA & ROHAN", w / 2, capsY, capsSize * 0.32);
-  ctx.shadowBlur = 0;
-  ctx.fillRect(w / 2 - textW / 2 - capsSize * 3.4, capsY - capsSize * 0.36, capsSize * 2.4, Math.max(1, base * 0.0016));
-  ctx.fillRect(w / 2 + textW / 2 + capsSize * 1.0, capsY - capsSize * 0.36, capsSize * 2.4, Math.max(1, base * 0.0016));
+  let textW = 0;
+  const caps = () => {
+    textW = spacedText(ctx, "DEANNA & ROHAN", w / 2, capsY, capsSize * 0.32);
+    const rule = Math.max(1, base * 0.0016);
+    ctx.fillRect(w / 2 - textW / 2 - capsSize * 3.4, capsY - capsSize * 0.36, capsSize * 2.4, rule);
+    ctx.fillRect(w / 2 + textW / 2 + capsSize * 1.0, capsY - capsSize * 0.36, capsSize * 2.4, rule);
+  };
+  halo(base * 0.018, 0.6, caps);
+  halo(base * 0.006, 0.95, caps);
+  halo(base * 0.003, 0.95, caps);         // small caps need a firmer edge than the script
   ctx.restore();
 }
 
