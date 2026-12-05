@@ -52,7 +52,6 @@ body.ringlight .stage {
            calc(var(--ring) + 200px + env(safe-area-inset-bottom));
 }
 body.ringlight .frame { border-radius: 28px; }
-body.ringlight .top .brand { color: #1f3324; background: none; }
 body.ringlight .top .icon-btn { background: rgba(0,0,0,.7); }
 
 /* shutter blink / screen flash */
@@ -209,7 +208,7 @@ body.sideways .filters {
 }
 body.sideways .chip { pointer-events: auto; }
 body.sideways .chip { min-width: 44px; padding: 8px 14px; }
-body.sideways .top .brand { visibility: hidden; }
+body.sideways .top .app-nav { visibility: hidden; }
 body.sideways .toast, body.upside-down .toast {
   bottom: auto; top: 45%; transform: translate(-50%, -50%) rotate(var(--ui-rot));
 }
@@ -237,7 +236,7 @@ body.sideways .toast, body.upside-down .toast {
     padding: calc(env(safe-area-inset-top) + 12px) 0 0 calc(env(safe-area-inset-left) + 12px);
   }
   body.ringlight .top { padding: calc(var(--ring) + 10px) 0 0 calc(var(--ring) + env(safe-area-inset-left) + 10px); }
-  .top .brand { display: none; }
+  .top .app-nav { display: none; }
 
   /* right edge: switch camera, shutter (centred), photo count */
   .controls {

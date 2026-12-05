@@ -11,12 +11,20 @@
   <link rel="preload" href="/fonts/cormorant-garamond-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/share.css">
+  <link rel="stylesheet" href="/nav.css">
   <script src="/photos.js" defer></script>
   <script src="/share.js" defer></script>
 </head>
 <body>
   <img class="bot palm-tr" src="/fan-palm.svg" alt="" aria-hidden="true">
   <img class="bot vine-l" src="/vine.svg" alt="" aria-hidden="true">
+
+  <header class="app-bar">
+    <nav class="app-nav" aria-label="Camera and photos">
+      <a data-link="camera" href="/camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-3.2l-1.6-2H8.8L7.2 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>Camera</a>
+      <a data-link="share" href="/share" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>Photos</a>
+    </nav>
+  </header>
 
   <main class="share">
     <header>
@@ -64,8 +72,6 @@
       <p id="pending" class="pending" hidden></p>
 
       <p class="nav-links">
-        <a class="inline-link" data-link="camera" href="/camera">Event camera</a>
-        <span aria-hidden="true">·</span>
         <a class="inline-link" data-link="seat" href="/">Find your seat</a>
       </p>
     </div>

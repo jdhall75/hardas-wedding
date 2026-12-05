@@ -1,5 +1,11 @@
 /* Share page: builds on styles.css (fonts, palette, botanicals). */
-main.share { width: min(100%, 44rem); padding-bottom: 9rem; }   /* room above the action bar */
+/* same Camera | Photos switch as the camera page, pinned to the top */
+.app-bar {
+  position: sticky; top: 0; z-index: 4; display: flex; justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 10px) 12px 10px; margin: 0;
+  background: rgba(246, 241, 231, .96); border-bottom: 1px solid var(--line);
+}
+main.share { width: min(100%, 44rem); padding-top: 1.5rem; padding-bottom: 9rem; }   /* room above the action bar */
 .share-title { font-size: 3.4rem; margin: 0; }
 main.share header .caps { font-size: 1rem; }
 .intro { text-align: center; font-size: 1.1rem; margin: 0 0 1.5rem; }

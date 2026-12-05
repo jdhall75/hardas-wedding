@@ -484,7 +484,8 @@ ringBtn.addEventListener("click", () => {
   toast(ringOn ? "Ring light on" : "Ring light off", 1000);
 });
 
-$("thumb").href = `${Photos.links.share}#latest`;   // opens on the newest photo
+$("thumb").href = `${Photos.links.share}#latest`;
+for (const a of document.querySelectorAll(".app-nav [data-link]")) a.href = Photos.links[a.dataset.link];   // opens on the newest photo
 
 /** First photo ever: explain where it went. */
 function firstSaveHint() {

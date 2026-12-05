@@ -1,0 +1,20 @@
+/* Camera | Photos switch: the same control, in the same place, on both pages. */
+.app-nav {
+  display: inline-flex; gap: 2px; padding: 3px; margin: 0 auto;
+  border-radius: 26px; background: rgba(0, 0, 0, .72);
+  font-family: "Cormorant Garamond", Georgia, serif;
+}
+.app-nav a {
+  display: inline-flex; align-items: center; gap: 7px;
+  min-height: 44px; padding: 0 18px; border-radius: 23px;
+  color: #fff; text-decoration: none; font-size: 18px; font-weight: 600; letter-spacing: .02em;
+}
+.app-nav a[aria-current="page"] { background: #f6f1e7; color: #1f3324; }
+.app-nav svg {
+  width: 20px; height: 20px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.app-nav a:focus-visible { outline: 3px solid #ffd54a; outline-offset: 2px; }
+
+/* camera top bar: dead centre, so it sits exactly where it does on the Photos page */
+.top .app-nav { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 10px); transform: translateX(-50%); }
