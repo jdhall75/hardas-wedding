@@ -168,8 +168,9 @@ function sparkle(ctx, x, y, r) {
 const TOAST_ART = {
   src: "/art/toast-glasses.webp", width: 839, height: 1080,
   glasses: [                                   // centre of the etching on each bowl, and the glass's lean
-    { title: "Mr.", x: 270, y: 405, angle: 0.15, width: 158 },
-    { title: "Mrs.", x: 548, y: 405, angle: -0.17, width: 158 },
+    // measured from the champagne in each bowl: centre line and lean (dx/dy ≈ ±0.26)
+    { title: "Mr.", x: 232, y: 392, angle: 0.25, width: 144 },
+    { title: "Mrs.", x: 547, y: 392, angle: -0.25, width: 144 },
   ],
 };
 const toastImg = new Image();
