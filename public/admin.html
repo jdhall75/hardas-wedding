@@ -367,5 +367,11 @@
   <script src="/admin-photos.js"></script>
   <script src="/admin-team.js"></script>
   <script src="/admin-signin.js"></script>
+  <script>
+    // Admin: let sw-update.js reload only in the first seconds after opening (when a phone is
+    // still on an older service worker), never later, so a half-filled form isn't lost.
+    (() => { const t0 = Date.now(); window.appBusy = () => Date.now() - t0 > 8000; })();
+  </script>
+  <script src="/sw-update.js"></script>
 </body>
 </html>
