@@ -184,3 +184,7 @@ body.kiosk .photo-links, body.kiosk a { display: none !important; }
 .k-buttons button { font: inherit; font-size: 1.1rem; min-height: 52px; border: 1px solid var(--forest); cursor: pointer; }
 #k-cancel { background: transparent; color: var(--forest-ink, #1f3324); }
 #k-ok { background: var(--forest); color: var(--cream); font-weight: 600; }
+
+/* Party name under the guest's name (from the seating list's Party column) */
+#result .party { margin: 0 0 1.1rem; font-size: 1.1rem; font-style: italic; color: var(--forest-ink); }
+#result .guest-name:has(+ .party:not([hidden])) { margin-bottom: .15rem !important; }

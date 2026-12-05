@@ -179,6 +179,9 @@ async function selectGuest(id) {
 
 function showResult(g) {
   result.querySelector(".guest-name").textContent = g.name;
+  const party = result.querySelector(".party");
+  party.textContent = g.party || "";
+  party.hidden = !g.party;
   result.querySelector(".table-name").textContent = g.table;
   const seat = result.querySelector(".seat");
   seat.textContent = g.seat ? `Seat ${g.seat}` : "";

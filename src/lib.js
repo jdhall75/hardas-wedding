@@ -57,34 +57,73 @@ export function parseCsv(text) {
   return rows;
 }
 
+/** Header names we recognise for each column (lowercased, spaces/underscores/# folded). */
+export const GUEST_COLUMNS = {
+  guest: ["guest", "name", "guest name", "full name", "guests"],
+  table: ["table", "table name", "table number", "table no", "tables"],
+  seat: ["seat", "seat number", "seat no", "seats"],
+  party: ["party", "party name", "group", "household", "family"],
+};
+/** Column order assumed when the file has no header row. */
+export const GUEST_COLUMN_ORDER = ["guest", "table", "seat", "party"];
+
+const foldHeader = (h) => h.trim().toLowerCase().replace(/[_#.]+/g, " ").replace(/\s+/g, " ").trim();
+const columnFor = (h) => Object.keys(GUEST_COLUMNS).find((k) => GUEST_COLUMNS[k].includes(foldHeader(h)));
+
 /**
  * Parse an uploaded guest CSV into rows plus human-readable errors.
- * Header (case-insensitive): name, table[, seat][, party]
- * Also accepts "first name" + "last name" in place of "name".
+ * With a header row (default), columns are found by name, in any order:
+ *   Guest (or Name, or First Name + Last Name), Table, and optional Seat and Party.
+ * Without one (hasHeader: false), columns are taken in order: Guest, Table, Seat, Party.
+ * Extra columns are ignored.
+ * @param {string} text
+ * @param {{hasHeader?: boolean}} [opts]
  * @returns {{rows: Array<{displayName,searchKey,tableName,seat,party}>, errors: string[]}}
  */
-export function parseGuestCsv(text) {
-  const all = parseCsv(String(text).replace(/^﻿/, "")); // strip Excel BOM
+export function parseGuestCsv(text, { hasHeader = true } = {}) {
+  const all = parseCsv(String(text).replace(/^\uFEFF/, "")); // strip Excel BOM
   if (!all.length || all[0].every((h) => !h.trim())) {
-    return { rows: [], errors: ["file is empty or has no header row"] };
+    return { rows: [], errors: [hasHeader ? "file is empty or has no header row" : "file is empty"] };
   }
 
-  const header = all[0].map((h) => h.trim().toLowerCase());
-  const col = (name) => header.indexOf(name);
-  const splitNames = col("name") < 0 && col("first name") >= 0 && col("last name") >= 0;
-  const missing = ["name", "table"].filter((c) => !(col(c) >= 0 || (c === "name" && splitNames)));
-  if (missing.length) {
-    return { rows: [], errors: [`missing column(s): ${missing.join(", ")} (found: ${header.join(", ")})`] };
+  // Column index for each field; first/last name only arrive by header
+  const at = {};
+  let first = -1, last = -1, body;
+  if (hasHeader) {
+    all[0].forEach((h, i) => {
+      const k = columnFor(h);
+      if (k && at[k] === undefined) at[k] = i;
+      if (foldHeader(h) === "first name") first = i;
+      if (foldHeader(h) === "last name") last = i;
+    });
+    const splitNames = at.guest === undefined && first >= 0 && last >= 0;
+    const missing = ["guest", "table"].filter((c) => at[c] === undefined && !(c === "guest" && splitNames));
+    if (missing.length) {
+      return { rows: [], errors: [
+        `missing column(s): ${missing.join(", ")} (found: ${all[0].map((h) => h.trim()).join(", ")}). ` +
+        "Name them Guest, Table, Seat, Party, or untick \"My file has a header row\" if the first row is a guest."] };
+    }
+    if (!splitNames) first = last = -1;
+    body = all.slice(1);
+  } else {
+    // A first row of column names is easy to miss: say so rather than loading "Guest" as a guest
+    if (all[0].some((h) => columnFor(h))) {
+      return { rows: [], errors: [
+        `the first row looks like column names (${all[0].map((h) => h.trim()).join(", ")}). ` +
+        "Tick \"My file has a header row\" and upload again."] };
+    }
+    GUEST_COLUMN_ORDER.forEach((k, i) => { at[k] = i; });
+    body = all;
   }
+  const lineOffset = hasHeader ? 2 : 1;
 
   const rows = [], errors = [], seen = new Map();
-  all.slice(1).forEach((rec, idx) => {
-    const lineNo = idx + 2;
-    const get = (name) => (col(name) >= 0 ? (rec[col(name)] ?? "").trim() : "");
+  body.forEach((rec, idx) => {
+    const lineNo = idx + lineOffset;
+    const cell = (i) => (i >= 0 && i !== undefined ? (rec[i] ?? "").trim() : "");
+    const get = (k) => cell(at[k]);
 
-    const name = splitNames
-      ? [get("first name"), get("last name")].filter(Boolean).join(" ")
-      : get("name");
+    const name = first >= 0 ? [cell(first), cell(last)].filter(Boolean).join(" ") : get("guest");
     const table = get("table");
 
     if (!name && !table) return; // blank line

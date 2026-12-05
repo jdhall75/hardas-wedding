@@ -26,7 +26,7 @@
  *   POST /api/admin/team?e=                 -> owners: add {login: mobile number, role: owner|admin}
  *   DELETE /api/admin/team?e=&login=        -> owners: remove (an event keeps at least one owner)
  *
- *   POST /api/admin/upload?e=&f=            -> replace one function's guest list from CSV
+ *   POST /api/admin/upload?e=&f=[&headers=0] -> replace one function's guest list from CSV (Guest, Table[, Seat][, Party])
  *                                              (f=0, the main list, is used by seated functions without their own)
  *   GET  /api/admin/stats?e=&f=             -> counts + current guest_url
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
@@ -208,7 +208,9 @@ async function upload(request, db, event, fn, origin) {
   if (new TextEncoder().encode(text).length > MAX_UPLOAD_BYTES) {
     return json({ error: "file too large (1 MB max)" }, 413);
   }
-  const { rows, errors } = parseGuestCsv(text);
+  // ?headers=0: the file has no header row; columns are Guest, Table, Seat, Party in that order
+  const hasHeader = new URL(request.url).searchParams.get("headers") !== "0";
+  const { rows, errors } = parseGuestCsv(text, { hasHeader });
   if (errors.length) return json({ error: "validation failed", details: errors }, 400);
 
   const insert = db.prepare(

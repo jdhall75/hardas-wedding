@@ -63,8 +63,24 @@ who scanned the QR code can look anyone up.
 
 ## CSV format
 
-`name,table[,seat][,party]`. The header is case-insensitive. Each upload
-**replaces** the whole guest list for that event.
+Columns: **Guest**, **Table**, and optionally **Seat** and **Party**. Each upload
+**replaces** the whole guest list for that event (or function).
+
+- **With a header row** (the admin page's "My file has a header row" box, ticked by
+  default): columns are found by name, in any order, case-insensitive. Also accepted:
+  Name / Guest Name / Full Name, First Name + Last Name, Table # / Table Number,
+  Seat # / Seat Number, Group / Household / Family. Extra columns are ignored.
+- **Without one** (box unticked, or `?headers=0` on the API): columns must be in the
+  order Guest, Table, Seat, Party. Leave Seat or Party empty if unused.
+- The Party name shows under the guest's name when they look up their seat.
+- A header row left in with the box unticked (or a missing header with it ticked)
+  is refused with a message saying which way to set the box.
+
+```csv
+Guest,Table,Seat,Party
+Asha Patel,Table 3,,Patel family
+Bo Lee,Table 7,2,
+```
 
 ## Design notes
 

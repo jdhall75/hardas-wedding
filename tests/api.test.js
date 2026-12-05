@@ -515,6 +515,24 @@ test("sign-in: codes are rate limited per number", async () => {
   assert.deepEqual(codes, [200, 200, 200, 429]);
 });
 
+test("upload without a header row (?headers=0); party comes back with the guest", async () => {
+  const E = "no-header";
+  const r = await req(`/api/admin/upload?e=${E}&headers=0`, { method: "POST", body: "Asha Patel,Table 3,,Patel family\nBo Lee,Table 7,2\n",
+    headers: { authorization: `Bearer ${ADMIN}`, "content-type": "text/csv" } });
+  assert.equal(r.status, 200);
+  const up = await r.json();
+  assert.deepEqual([up.count, up.tables], [2, 2]);
+  const token = new URL(up.guest_url).searchParams.get("token");
+  const s = await (await req(`/api/search?e=${E}&q=asha`, { headers: { "x-guest-token": token } })).json();
+  const g = await (await req(`/api/guest/${s.results[0].id}?e=${E}`, { headers: { "x-guest-token": token } })).json();
+  assert.deepEqual([g.name, g.table, g.seat, g.party], ["Asha Patel", "Table 3", null, "Patel family"]);
+  // The same file with the header option on is refused with a hint
+  const bad = await req(`/api/admin/upload?e=${E}`, { method: "POST", body: "Asha Patel,Table 3\n",
+    headers: { authorization: `Bearer ${ADMIN}`, "content-type": "text/csv" } });
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).details[0], /untick/);
+});
+
 test("uploader name is sanitized", async () => {
   await load(SAMPLE, "names");
   await upload(JPEG, { event: "names", headers: { "x-uploader": "Aunt <b>Meera</b>" } });

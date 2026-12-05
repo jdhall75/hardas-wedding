@@ -38,7 +38,7 @@ test("parseGuestCsv reports row errors", () => {
 });
 
 test("parseGuestCsv bad header", () => {
-  assert.match(parseGuestCsv("guest,seat\nA,1\n").errors[0], /missing column/);
+  assert.match(parseGuestCsv("guest,seat\nA,1\n").errors[0], /missing column\(s\): table/);
 });
 
 test("parseGuestCsv first/last columns + BOM", () => {
@@ -64,4 +64,24 @@ test("safeEqual", () => {
   assert.ok(!safeEqual("abc", "abd"));
   assert.ok(!safeEqual("abc", "abcd"));
   assert.ok(!safeEqual("", "a"));
+});
+
+test("parseGuestCsv: Guest/Table/Seat/Party headers in any order, with common variants", () => {
+  const a = parseGuestCsv("Party,Guest,Table,Seat\nPatel family,Asha Patel,Table 3,4\n");
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(a.rows[0], { displayName: "Asha Patel", searchKey: "asha patel", tableName: "Table 3", seat: "4", party: "Patel family" });
+  const b = parseGuestCsv("Guest Name,Table #,Seat_No,Household,Notes\nBo Lee,7,,Lees,vegetarian\n");
+  assert.deepEqual([b.rows[0].tableName, b.rows[0].seat, b.rows[0].party], ["7", "", "Lees"]);
+  assert.deepEqual(parseGuestCsv("Name,Table\nAl Day,1\n").rows.map((r) => r.displayName), ["Al Day"]);   // old header still works
+});
+
+test("parseGuestCsv: no header row means Guest, Table, Seat, Party in order", () => {
+  const { rows, errors } = parseGuestCsv("Asha Patel,3,,Patel family\nBo Lee,7\n", { hasHeader: false });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(rows.map((r) => [r.displayName, r.tableName, r.seat, r.party]), [["Asha Patel", "3", "", "Patel family"], ["Bo Lee", "7", "", ""]]);
+  assert.match(parseGuestCsv("A B,\n", { hasHeader: false }).errors[0], /line 1: missing table/);
+  // Header row left in by mistake: refuse rather than load a guest called "Guest"
+  assert.match(parseGuestCsv("Guest,Table\nA B,1\n", { hasHeader: false }).errors[0], /looks like column names/);
+  // Header box ticked but the first row is a guest: say how to fix it
+  assert.match(parseGuestCsv("A B,1\n").errors[0], /untick/);
 });

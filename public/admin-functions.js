@@ -40,7 +40,7 @@ const Schedule = (() => {
         const file = e.target.files[0];
         e.target.value = "";
         if (!file) return;
-        const j = await call("POST", "upload", await file.text(), null, { f: f.id });
+        const j = await call("POST", "upload", await file.text(), null, uploadQuery({ f: f.id }));
         if (j) { show(true, `${f.name}: loaded ${plural(j.count, "guest")} across ${plural(j.tables, "table")}.`); load(); }
       });
       const del = li.querySelector(".del");

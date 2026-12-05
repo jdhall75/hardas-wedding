@@ -37,6 +37,8 @@
     .tile .status[data-flag] { background: #6b2a2a; color: #fff; }
     section.block { margin-top: 2.5rem; }
     section.block > header { text-align: center; }
+    .check { display: flex; align-items: center; gap: .65rem; min-height: 44px; font-size: 1.05rem; cursor: pointer; }
+    .check input[type=checkbox] { width: 24px; height: 24px; margin: 0; flex: none; accent-color: var(--forest); }
     .hint { font-size: 1rem; color: var(--forest-ink); margin: .5rem 0 1rem; text-align: left; }
     #fn-list { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: .75rem; }
     .fn { background: var(--card); border: 1px solid var(--line); padding: 1rem; text-align: left; }
@@ -131,9 +133,15 @@
     </div>
     <header><p class="caps">Admin</p><h1>Guest list</h1></header>
     <form id="f">
-      <div><label class="caps" for="file">Main seating list CSV (name, table[, seat][, party])</label>
-        <p class="hint" id="file-hint">Used by any function with seating that has no list of its own.</p>
+      <div><label class="caps" for="file">Main seating list (CSV)</label>
+        <p class="hint" id="file-hint">Columns: <b>Guest</b> and <b>Table</b>, plus <b>Seat</b> and <b>Party</b> if you use them.
+          Used by any function with seating that has no list of its own.</p>
         <input id="file" type="file" accept=".csv,text/csv" aria-describedby="file-hint"></div>
+      <label class="check"><input id="has-header" type="checkbox" checked aria-describedby="header-hint">
+        My file has a header row</label>
+      <p class="hint" id="header-hint">Ticked: columns are found by their names, in any order. Unticked: the columns
+        must be Guest, Table, Seat, Party, in that order (leave Seat or Party empty if you don't use them).
+        Applies to every seating list you upload here.</p>
       <button id="go" type="submit">Upload &amp; replace list</button>
       <div class="row">
         <button id="show" type="button" class="ghost">Show QR link</button>
@@ -271,11 +279,18 @@
       finally { busy(false); }
     }
 
+    // "My file has a header row": remembered on this device, sent with every seating upload
+    window.uploadQuery = (q = {}) => ($("has-header").checked ? q : { ...q, headers: "0" });
+    try { $("has-header").checked = localStorage.getItem("admin.csvHeaders") !== "0"; } catch {}
+    $("has-header").addEventListener("change", () => {
+      try { localStorage.setItem("admin.csvHeaders", $("has-header").checked ? "1" : "0"); } catch {}
+    });
+
     $("f").addEventListener("submit", async (e) => {
       e.preventDefault();
       const file = $("file").files[0];
       if (!file) return show(false, "Choose a CSV file first.");
-      const j = await call("POST", "upload", await file.text());
+      const j = await call("POST", "upload", await file.text(), null, uploadQuery());
       if (j) show(true, `Loaded ${j.count} guests across ${j.tables} tables into the main list.`, j.guest_url);
     });
 
