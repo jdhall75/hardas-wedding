@@ -188,3 +188,55 @@ body.sheet-open .filters, body.sheet-open .controls, body.sheet-open .top { visi
   .stage, .frame, .shutter-inner { transition: none; }
   .blink.go { animation: none; }
 }
+
+/* ---- landscape: full-screen viewfinder, controls float over it ------------ */
+/* Turning the phone sideways for a group shot: the preview fills the screen,
+   the shutter column sits on the right like the stock camera apps, filters on top. */
+@media (orientation: landscape) {
+  .stage {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .frame { border-radius: 0; }
+  body.ringlight .stage {
+    padding: var(--ring) calc(var(--ring) + env(safe-area-inset-right))
+             var(--ring) calc(var(--ring) + env(safe-area-inset-left));
+  }
+  body.ringlight .frame { border-radius: 22px; }
+
+  /* top-left: flash / ring-light / install toggles; the name header steps aside */
+  .top {
+    right: auto; gap: 10px;
+    padding: calc(env(safe-area-inset-top) + 12px) 0 0 calc(env(safe-area-inset-left) + 12px);
+  }
+  body.ringlight .top { padding: calc(var(--ring) + 10px) 0 0 calc(var(--ring) + env(safe-area-inset-left) + 10px); }
+  .top .brand { display: none; }
+
+  /* right edge: switch camera, shutter (centred), photo count */
+  .controls {
+    left: auto; top: 0; bottom: 0;
+    right: calc(env(safe-area-inset-right) + 14px);
+    padding: 16px 0; background: none;
+    display: grid; grid-template-columns: auto; grid-template-rows: 1fr auto 1fr;
+    justify-items: center; row-gap: 22px;
+  }
+  /* shutter dead centre; switch camera above it, photo count below */
+  .controls #flip { grid-row: 1; align-self: end; justify-self: center; }
+  .controls .shutter { grid-row: 2; }
+  .controls .thumb { grid-row: 3; align-self: start; justify-self: center; }
+  body.ringlight .controls { right: calc(var(--ring) + env(safe-area-inset-right) + 12px); }
+
+  /* over the live picture the shutter is always white, with a dark edge for bright scenes */
+  .shutter, body.ringlight .shutter { border-color: #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.5), inset 0 0 0 1px rgba(0,0,0,.3); }
+  body.ringlight .shutter-inner { background: #fff; }
+  body.ringlight .thumb { border-color: rgba(255,255,255,.9); }
+  .thumb { box-shadow: 0 0 0 2px rgba(0,0,0,.5); }
+
+  /* filter chips along the top */
+  .filters { top: calc(env(safe-area-inset-top) + 12px); bottom: auto; padding: 0 120px; }
+  body.ringlight .filters { top: calc(var(--ring) + 10px); }
+
+  .toast { bottom: calc(env(safe-area-inset-bottom) + 18px); }
+
+  /* the start card scrolls on a short landscape screen */
+  .sheet { overflow-y: auto; align-items: start; }
+}

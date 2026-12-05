@@ -88,8 +88,9 @@ function drawRings(ctx, w, h) {
   const gap = R * 1.05;                   // distance between the two centers
   const margin = base * 0.07;
   const by = h - margin - R - band / 2;
-  const bx = w - margin - R - band / 2;   // right ring
-  const ax = bx - gap;                    // left ring
+  // Lower right in portrait; lower left in landscape, where the shutter column floats on the right
+  const ax = w > h ? margin + R + band / 2 : w - margin - R - band / 2 - gap;   // left ring
+  const bx = ax + gap;                                                          // right ring
   const ay = by - R * 0.12;
 
   ctx.save();
