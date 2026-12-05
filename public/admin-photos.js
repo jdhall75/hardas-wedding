@@ -85,6 +85,13 @@
   }
   $("load-photos").addEventListener("click", () => page(true));
   $("more").addEventListener("click", () => page(false));
+  document.addEventListener("admin:event", () => {
+    cursor = null;
+    for (const p of g.items.values()) forget(p);
+    g.clear();
+    $("more").hidden = true; $("photo-tools").hidden = true; $("photo-status").textContent = "";
+    updateBar();
+  });
   fnSel.addEventListener("change", () => { if (g.items.size || cursor) page(true); });
   Schedule.onChange((fns) => {
     const keep = fnSel.value;

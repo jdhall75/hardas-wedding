@@ -16,7 +16,15 @@
  *
  *   GET  /api/manifest?e=&token=            -> PWA manifest for the event camera (no token check)
  *
- * Admin routes need  Authorization: Bearer <ADMIN_TOKEN>:
+ * Sign-in with a code by email or text (see auth.js): POST /api/auth/start, /api/auth/verify, /api/auth/logout; GET /api/auth/me
+ *
+ * Admin routes need  Authorization: Bearer <ADMIN_TOKEN>  (the master key), or the session
+ * cookie of someone on that event's admin list:
+ *
+ *   GET  /api/admin/whoami?e=               -> your role for this event (master | owner | admin)
+ *   GET  /api/admin/team?e=                 -> who can manage this event
+ *   POST /api/admin/team?e=                 -> owners: add {login: email or phone, role: owner|admin}
+ *   DELETE /api/admin/team?e=&login=        -> owners: remove (an event keeps at least one owner)
  *
  *   POST /api/admin/upload?e=&f=            -> replace one function's guest list from CSV
  *                                              (f=0, the main list, is used by seated functions without their own)
@@ -43,6 +51,7 @@ import {
   MAX_PHOTO_BYTES, PHOTO_PAGE_SIZE, isJpeg, photoKey, cleanUploader, isEventPhotoKey, buildManifest,
   MAX_FUNCTIONS, GALLERY_OPEN_DAYS, parseFunctionInput, functionRange, thumbKeyFor,
 } from "./lib.js";
+import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeLogin } from "./auth.js";
 
 // Only the default export may live in this file: Workers treat named
 // exports of the entry module as additional entrypoints.
@@ -73,6 +82,28 @@ async function checkGuest(db, event, supplied) {
   if (!supplied) return false;
   const expected = await getToken(db, event);
   return !!expected && safeEqual(supplied.trim().toLowerCase(), expected);
+}
+
+/**
+ * Who may use the admin routes for this event:
+ *   {role: "master"}            the ADMIN_TOKEN secret (Authorization: Bearer)
+ *   {role: "owner"|"admin", login}  signed in (email or phone) and on this event's list
+ *   null                         nobody
+ */
+async function adminAccess(request, env, event) {
+  if (checkAdmin(request, env)) return { role: "master", login: null };
+  const login = await sessionLogin(request, env.DB);
+  if (!login) return null;
+  const role = await roleFor(env.DB, login, event);
+  return role ? { role, login } : null;
+}
+
+const ROLES = ["owner", "admin"];
+
+async function team(db, event) {
+  const { results } = await db.prepare("SELECT login, role, added_at, added_by FROM admins WHERE event = ?1 ORDER BY role DESC, login")
+    .bind(event).all();
+  return results;
 }
 
 function checkAdmin(request, env) {
@@ -459,6 +490,9 @@ export default {
 
       if (!path.startsWith("/api/")) return json({ error: "not found" }, 404);
 
+      // ---- admin sign-in (no event needed) ----
+      if (path.startsWith("/api/auth/")) return (await handleAuth(request, env, url, json)) ?? json({ error: "not found" }, 404);
+
       const event = normalizeEvent(url.searchParams.get("e") || env.DEFAULT_EVENT);
       if (!event) return json({ error: "missing or invalid event (?e=)" }, 400);
 
@@ -503,9 +537,42 @@ export default {
 
       // ---- admin routes ----
       if (path.startsWith("/api/admin/")) {
-        if (!checkAdmin(request, env)) return json({ error: "unauthorized" }, 401);
+        const who = await adminAccess(request, env, event);
+        if (!who) return json({ error: "unauthorized" }, 401);
+        // Signed-in browsers: changes must come from this site (SameSite=Strict cookie, plus this)
+        if (who.role !== "master" && method !== "GET" && !sameOrigin(request)) return json({ error: "bad origin" }, 403);
         const fn = intParam(url.searchParams.get("f"));
+        const canManageTeam = who.role === "master" || who.role === "owner";
         switch (route) {
+          case "GET /api/admin/whoami": return json({ event, role: who.role, login: who.login });
+          case "GET /api/admin/team": return json({ team: await team(db, event), you: who.login, canManage: canManageTeam });
+          case "POST /api/admin/team": {
+            if (!canManageTeam) return json({ error: "only an owner can add people" }, 403);
+            const body = await request.json().catch(() => null);
+            const login = normalizeLogin(body?.login);
+            const role = ROLES.includes(body?.role) ? body.role : "admin";
+            if (!login) return json({ error: "Enter an email address or a mobile number." }, 400);
+            const n = (await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE event = ?1").bind(event).first()).n;
+            if (n >= 20) return json({ error: "at most 20 people per event" }, 400);
+            await db.batch([
+              db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()),
+              db.prepare("INSERT INTO admins (event, login, role, added_at, added_by) VALUES (?1, ?2, ?3, ?4, ?5) " +
+                         "ON CONFLICT(event, login) DO UPDATE SET role = excluded.role")
+                .bind(event, login, role, Date.now(), who.login || "admin token"),
+            ]);
+            return json({ ok: true, team: await team(db, event) });
+          }
+          case "DELETE /api/admin/team": {
+            if (!canManageTeam) return json({ error: "only an owner can remove people" }, 403);
+            const login = normalizeLogin(url.searchParams.get("login"));
+            if (!login) return json({ error: "bad login" }, 400);
+            const owners = (await team(db, event)).filter((t) => t.role === "owner");
+            if (who.role !== "master" && owners.length === 1 && owners[0].login === login) {
+              return json({ error: "An event needs at least one owner. Add another owner first." }, 400);
+            }
+            await db.prepare("DELETE FROM admins WHERE event = ?1 AND login = ?2").bind(event, login).run();
+            return json({ ok: true, team: await team(db, event) });
+          }
           case "POST /api/admin/upload": return upload(request, db, event, fn, url.origin);
           case "GET /api/admin/stats": return json(await stats(db, event, fn, url.origin));
           case "GET /api/admin/functions": return json({ functions: await adminFunctions(db, event) });

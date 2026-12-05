@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Seating Admin</title>
+  <title>Wedding Admin</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/share.css">
   <script src="/vendor/qrcode.js"></script>
@@ -58,16 +58,79 @@
     .photo-filter label { margin: 0; }
     @media (min-width: 700px) { main { width: min(100%, 52rem); } }
     a { color: var(--forest); }
+    .stack { display: grid; gap: 1rem; }
+    #signin form + form, #signin .token-login { margin-top: 1rem; }
+    .signin-msg { min-height: 1.5em; margin: 1rem 0 0; font-size: 1rem; text-align: center; }
+    .signin-msg.err { color: #8a2c2c; }
+    .token-login { margin-top: 2rem; text-align: left; }
+    .token-login summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: .4rem; color: var(--forest);
+                           font-size: 1rem; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
+    .token-login summary::-webkit-details-marker { display: none; }
+    .token-login summary::before { content: "›"; display: inline-block; transition: transform .15s; text-decoration: none; }
+    .token-login[open] summary::before { transform: rotate(90deg); }
+    .stack input, .stack select { width: 100%; box-sizing: border-box; }
+    main button.link-btn { flex: none; background: none; border: 0; color: var(--forest); text-decoration: underline;
+                           text-underline-offset: 3px; padding: 0 .4rem; min-height: 44px; }
+    .who-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem;
+               padding: .5rem .75rem; margin-bottom: 1.5rem; background: var(--card); border: 1px solid var(--line); }
+    .who-bar p { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+    .event-pick { display: flex; align-items: center; gap: .5rem; }
+    .event-pick label { margin: 0; }
+    .team-list { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: .5rem; }
+    .team-list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+                    background: var(--card); border: 1px solid var(--line); padding: .5rem .75rem; text-align: left; }
+    .team-list .who { font-size: 1.05rem; overflow-wrap: anywhere; }
+    .team-list .role { font-size: .95rem; color: var(--forest-ink); display: block; }
+    .team-list li button { flex: none; }
+    .team-form { background: var(--card); border: 1px solid var(--line); padding: 1rem; }
   </style>
 </head>
 <body>
   <main>
+    <!-- Sign in: a code by email or text (invite-only), or the master admin token -->
+    <section id="signin" aria-labelledby="signin-title" hidden>
+      <header><p class="caps">Admin</p><h1 id="signin-title">Sign in</h1></header>
+      <form id="login-form" class="stack">
+        <div><label class="caps" for="login-id">Email or mobile number</label>
+          <input id="login-id" type="text" required autocomplete="username" autocapitalize="off" spellcheck="false"
+                 aria-describedby="login-id-hint" placeholder="you@example.com or 540 555 1234">
+          <p id="login-id-hint" class="hint">We'll send a 6-digit code. Numbers outside the US start with + and the country code.</p></div>
+        <button id="login-go" type="submit">Send me a code</button>
+      </form>
+      <form id="code-form" class="stack" hidden>
+        <p id="code-sent" class="hint"></p>
+        <div><label class="caps" for="login-code">6-digit code</label>
+          <input id="login-code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
+        <button id="code-go" type="submit">Sign in</button>
+        <div class="row">
+          <button id="code-back" type="button" class="ghost">Use a different email or number</button>
+          <button id="code-resend" type="button" class="ghost">Send a new code</button>
+        </div>
+      </form>
+      <p id="signin-msg" class="signin-msg" role="status"></p>
+      <details class="token-login">
+        <summary>Use the admin token instead</summary>
+        <form id="token-form" class="stack">
+          <div><label class="caps" for="event">Event code</label>
+            <input id="event" required pattern="[a-z0-9][a-z0-9\-]{0,63}" placeholder="deanna-rohan" autocapitalize="off"></div>
+          <div><label class="caps" for="token">Admin token</label>
+            <input id="token" type="password" required autocomplete="current-password"></div>
+          <button type="submit">Continue</button>
+        </form>
+      </details>
+    </section>
+
+    <div id="console" hidden>
+    <div class="who-bar">
+      <p id="who"></p>
+      <div id="event-pick-wrap" class="event-pick" hidden>
+        <label class="caps" for="event-pick">Event</label>
+        <select id="event-pick"></select>
+      </div>
+      <button id="sign-out" type="button" class="link-btn">Sign out</button>
+    </div>
     <header><p class="caps">Admin</p><h1>Guest list</h1></header>
     <form id="f">
-      <div><label class="caps" for="event">Event code</label>
-        <input id="event" required pattern="[a-z0-9][a-z0-9\-]{0,63}" placeholder="deanna-rohan"></div>
-      <div><label class="caps" for="token">Admin token</label>
-        <input id="token" type="password" required autocomplete="current-password"></div>
       <div><label class="caps" for="file">Main seating list CSV (name, table[, seat][, party])</label>
         <p class="hint" id="file-hint">Used by any function with seating that has no list of its own.</p>
         <input id="file" type="file" accept=".csv,text/csv" aria-describedby="file-hint"></div>
@@ -116,6 +179,27 @@
       </form>
     </section>
 
+    <section class="block" aria-labelledby="team-title">
+      <header><p class="caps">Who can sign in</p><h1 id="team-title">People</h1></header>
+      <p id="team-hint" class="hint">Everyone here signs in with a code sent by email or text.</p>
+      <ul id="team-list" class="team-list" aria-label="People who can manage this event"></ul>
+      <form id="team-form" class="stack team-form" hidden>
+        <div><label class="caps" for="team-login">Add someone by email or mobile number</label>
+          <input id="team-login" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false"
+                 placeholder="planner@example.com or 540 555 1234"></div>
+        <div><label class="caps" for="team-role">Can</label>
+          <select id="team-role">
+            <option value="admin">Manage the event</option>
+            <option value="owner">Manage the event and its people (owner)</option>
+          </select></div>
+        <button type="submit">Add</button>
+        <p class="hint">A mobile number works right away. For an email address on the free Cloudflare plan, also add
+          it in the Cloudflare dashboard under Email › Email Routing › Destination addresses, and ask them to click
+          the confirmation email. Until then their sign-in code can't be delivered.</p>
+      </form>
+      <p id="team-status" class="caps" role="status" style="text-align:center"></p>
+    </section>
+
     <section class="photos-head" aria-labelledby="photos-title">
       <p class="caps">Event camera</p>
       <h1 id="photos-title">Photos</h1>
@@ -134,6 +218,7 @@
     <ul id="grid" class="grid" aria-label="Guest photos"></ul>
     <div class="row" style="margin-top:1rem"><button id="more" type="button" class="ghost" hidden>Load more</button></div>
     <p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+    </div>
   </main>
 
   <div id="bar" class="action-bar" role="region" aria-label="Selected photos" hidden>
@@ -151,8 +236,10 @@
     const $ = (id) => document.getElementById(id);
     try { $("event").value = localStorage.getItem("seating.event") ?? ""; } catch {}
 
-    const ev = () => $("event").value.trim().toLowerCase();
-    const auth = () => ({ authorization: `Bearer ${$("token").value}` });
+    // Set by admin-signin.js: signed in with a code (session cookie) or with the master token
+    const Admin = { mode: null, event: "", token: "" };
+    const ev = () => Admin.event;
+    const auth = () => (Admin.mode === "token" ? { authorization: `Bearer ${Admin.token}` } : {});
     const busy = (on) => ["go", "show", "rotate"].forEach((id) => ($(id).disabled = on));
 
     function show(ok, text, url) {
@@ -168,8 +255,7 @@
     }
 
     async function call(method, path, body, cursor, query = {}) {
-      if (!$("event").reportValidity() || !$("token").reportValidity()) return;
-      try { localStorage.setItem("seating.event", ev()); } catch {}
+      if (!ev()) return null;
       busy(true);
       try {
         const qs = new URLSearchParams({ e: ev(), ...(cursor ? { cursor } : {}), ...query });
@@ -179,6 +265,7 @@
           headers: { ...auth(), ...(body ? { "content-type": isJson ? "application/json" : "text/csv" } : {}) },
         });
         const j = await res.json().catch(() => ({}));
+        if (res.status === 401) { Signin.expired(); return null; }
         if (!res.ok) {
           show(false, (j.error ?? `HTTP ${res.status}`) + (j.details ? "\n\n" + j.details.join("\n") : ""));
           return null;
@@ -203,6 +290,8 @@
                         (j.guest_url ? "" : "\nNo guest link yet. Upload a list first."), j.guest_url);
     });
 
+    document.addEventListener("admin:event", () => $("show").click());
+
     $("rotate").addEventListener("click", async () => {
       if (!confirm("Issue a new guest token? Any QR codes already printed will stop working.")) return;
       const j = await call("POST", "rotate-token");
@@ -224,5 +313,7 @@
   <script src="/gallery.js"></script>
   <script src="/admin-functions.js"></script>
   <script src="/admin-photos.js"></script>
+  <script src="/admin-team.js"></script>
+  <script src="/admin-signin.js"></script>
 </body>
 </html>

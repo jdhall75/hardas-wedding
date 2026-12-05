@@ -28,3 +28,12 @@ bucket_name = "hardas-wedding-photos"
 # Keep Worker logs (incl. phone-side errors sent to /api/log) in the dashboard
 [observability]
 enabled = true
+
+# Admin sign-in codes are emailed with Cloudflare Email Service. The sender's domain must be
+# onboarded for Email Sending; on the Workers Free plan each admin's address must also be a
+# verified destination address in Email Routing (see README, "Admin sign-in").
+[[send_email]]
+name = "EMAIL"
+
+[vars]
+EMAIL_FROM = "noreply@whereamisitting.app"

@@ -97,6 +97,7 @@ const Schedule = (() => {
   });
   $("fn-cancel").addEventListener("click", () => edit(null));
   $("fn-load").addEventListener("click", load);
+  document.addEventListener("admin:event", () => { edit(null); set([]); load(); });
 
   return { load, get fns() { return fns; }, onChange: (fn) => listeners.push(fn) };
 })();
