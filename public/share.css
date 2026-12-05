@@ -101,7 +101,7 @@ main.share header .caps { font-size: 1rem; }
 
 /* ---- full-size preview -------------------------------------------------------------- */
 .viewer {
-  width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
   background: #000; color: #fff; display: none; flex-direction: column;
 }
 .viewer[open] { display: flex; }
