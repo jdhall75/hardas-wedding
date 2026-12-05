@@ -132,18 +132,69 @@ async function hideFlipIfSingleCamera() {
   } catch {}
 }
 
-/** Current frame -> JPEG, mirrored for the front camera (matches what they saw). */
-async function grabFrame() {
+// ---- capture pipeline: snap fast, encode in the background -------------------
+// Snapping a frame (createImageBitmap) takes a few ms; JPEG-encoding 8 MP takes
+// hundreds. Only the snap blocks the shutter; encoding runs in a Worker.
+
+const canBitmap = typeof createImageBitmap === "function";
+let encoder = null;
+try {
+  if (typeof OffscreenCanvas === "function" && "convertToBlob" in OffscreenCanvas.prototype) {
+    encoder = new Worker("/encoder.js");
+  }
+} catch { encoder = null; }
+let encId = 0;
+const encWaiters = new Map();
+encoder?.addEventListener("message", (e) => {
+  const w = encWaiters.get(e.data.id); encWaiters.delete(e.data.id);
+  e.data.error ? w?.rej(new Error(e.data.error)) : w?.res(e.data.blob);
+});
+
+/** Grab the current frame as fast as possible (ImageBitmap, or a canvas fallback). */
+async function snapFrame() {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) throw new Error("camera not ready");
-  const scale = Math.min(1, MAX_EDGE / Math.max(vw, vh));
-  const w = Math.round(vw * scale), h = Math.round(vh * scale);
+  if (canBitmap) return createImageBitmap(video);
+  const c = document.createElement("canvas");
+  c.width = vw; c.height = vh;
+  c.getContext("2d").drawImage(video, 0, 0);
+  return c;
+}
+
+/** Frame -> JPEG blob (scaled, mirrored for selfies). Off-thread when possible. */
+function encodeFrame(frame, mirror) {
+  if (encoder && frame instanceof ImageBitmap) {
+    const id = ++encId;
+    return new Promise((res, rej) => {
+      encWaiters.set(id, { res, rej });
+      encoder.postMessage({ id, bitmap: frame, mirror, maxEdge: MAX_EDGE, quality: JPEG_QUALITY }, [frame]);
+    });
+  }
+  // Main-thread fallback (older Safari): still runs after the shutter has been released
+  const fw = frame.width, fh = frame.height;
+  const scale = Math.min(1, MAX_EDGE / Math.max(fw, fh));
+  const w = Math.round(fw * scale), h = Math.round(fh * scale);
   const canvas = document.createElement("canvas");
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext("2d");
-  if (facing === "user") { ctx.translate(w, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(video, 0, 0, w, h);
+  if (mirror) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(frame, 0, 0, w, h);
+  frame.close?.();
   return toJpeg(canvas);
+}
+
+/** Tiny thumbnail straight from the frame: no full-size JPEG decode. */
+function thumbFromFrame(frame, mirror) {
+  const size = 104;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+  const s = Math.max(size / frame.width, size / frame.height);
+  const w = frame.width * s, h = frame.height * s;
+  if (mirror) { ctx.translate(size, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(frame, (size - w) / 2, (size - h) / 2, w, h);
+  thumbImg.src = c.toDataURL("image/jpeg", 0.7);
+  thumbImg.hidden = false;
 }
 
 function toJpeg(canvas) {
@@ -165,56 +216,81 @@ async function setTorch(on) {
   try { await track.applyConstraints({ advanced: [{ torch: on }] }); return true; } catch { return false; }
 }
 
+/** Returns { frame } to encode, or { blob } when the camera hands back a finished photo. */
 async function captureWithFlash() {
   // Best: the camera's own flash, full sensor resolution (Android Chrome)
   if (photoCaps?.fillLightMode?.includes("flash")) {
-    try { return await ensureJpeg(await imageCapture.takePhoto({ fillLightMode: "flash" })); } catch {}
+    try { return { blob: await imageCapture.takePhoto({ fillLightMode: "flash" }) }; } catch {}
   }
-  // Fallback: fire the torch, let exposure settle, grab the frame
+  // Fallback: fire the torch, let exposure settle, snap the frame
   if (trackCaps.torch && (await setTorch(true))) {
-    await sleep(450);
-    try { return await grabFrame(); } finally { await setTorch(false); }
+    await sleep(300);
+    try { return { frame: await snapFrame() }; } finally { setTorch(false); }
   }
-  return grabFrame();
+  return { frame: await snapFrame() };
 }
 
 async function captureWithScreenLight() {
-  // Front camera "flash": blast the whole screen white, then grab
+  // Front camera "flash": blast the whole screen white long enough for exposure, then snap
   blinkEl.classList.add("white");
-  await sleep(220);
-  try { return await grabFrame(); } finally { blinkEl.classList.remove("white"); }
+  await new Promise(requestAnimationFrame);     // make sure white is actually on screen
+  await sleep(150);
+  try { return { frame: await snapFrame() }; } finally { blinkEl.classList.remove("white"); }
 }
+
+function shutterFeedback() {
+  blinkEl.classList.remove("go"); void blinkEl.offsetWidth; blinkEl.classList.add("go");
+  navigator.vibrate?.(15);
+}
+
+let processing = 0;   // shots snapped but not yet encoded + queued
 
 let busy = false;
 async function takePhoto() {
   if (busy) return;
   busy = true;
   shutter.classList.add("pressed");
+  const mirror = facing === "user";
+  const cameraUsed = facing;
+  let shot;
+  const plain = !(facing === "environment" && flashOn && canFlash()) && !(facing === "user" && ringOn);
+  if (plain && track) shutterFeedback();    // before any await: feedback on the very next frame
   try {
     if (!track) await sleep(300);           // mid camera switch: give it a beat
     await waitForFrames();
-    const takenAt = Date.now();
-    const blob =
+    shot =
       facing === "environment" && flashOn && canFlash() ? await captureWithFlash()
       : facing === "user" && ringOn ? await captureWithScreenLight()
-      : await grabFrame();
-    blinkEl.classList.remove("go"); void blinkEl.offsetWidth; blinkEl.classList.add("go");
-    navigator.vibrate?.(15);
-    showThumb(blob);
-    await queueAdd({ blob, takenAt, camera: facing });
-    refreshBadge();
-    pump();
+      : { frame: await snapFrame() };
+    if (!plain || !track) shutterFeedback();
   } catch (err) {
     console.warn(err);
     toast("Couldn't take that one. Try again.");
+    return;
   } finally {
     shutter.classList.remove("pressed");
-    busy = false;
+    busy = false;                           // ready for the next shot right away
+  }
+
+  // Background: encode + queue + upload (doesn't hold up the shutter)
+  const takenAt = Date.now();
+  processing++; refreshBadge();
+  await new Promise(requestAnimationFrame);   // let the released shutter paint first
+  try {
+    if (shot.frame) thumbFromFrame(shot.frame, mirror);
+    const blob = shot.blob ? await ensureJpeg(shot.blob) : await encodeFrame(shot.frame, mirror);
+    if (shot.blob) showThumbBlob(blob);
+    await queueAdd({ blob, takenAt, camera: cameraUsed });
+  } catch (err) {
+    console.warn(err);
+    toast("Couldn't save that one. Try again.");
+  } finally {
+    processing--; refreshBadge(); pump();
   }
 }
 
 let lastThumbUrl;
-function showThumb(blob) {
+function showThumbBlob(blob) {
   if (lastThumbUrl) URL.revokeObjectURL(lastThumbUrl);
   lastThumbUrl = URL.createObjectURL(blob);
   thumbImg.src = lastThumbUrl;
@@ -247,7 +323,7 @@ async function queueFirst() {
 }
 
 async function refreshBadge() {
-  const n = await queueCount().catch(() => 0);
+  const n = (await queueCount().catch(() => 0)) + processing;
   badge.hidden = n === 0 && uploadedCount === 0;
   badge.classList.toggle("done", n === 0);
   badge.textContent = n === 0 ? "✓" : String(n);

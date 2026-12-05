@@ -1,9 +1,9 @@
 // Service worker: makes the camera installable and keeps the app shell available
 // on weak venue signal. API calls always go to the network (never cached).
-const VERSION = "v2";
+const VERSION = "v3";
 const SHELL = `shell-${VERSION}`;
 const ASSETS = [
-  "/camera.html", "/camera.css", "/camera.js",
+  "/camera.html", "/camera.css", "/camera.js", "/encoder.js",
   "/", "/index.html", "/styles.css", "/app.js",
   "/fonts/pinyon-script-latin-400-normal.woff2",
   "/fonts/cormorant-garamond-latin-400-normal.woff2",
