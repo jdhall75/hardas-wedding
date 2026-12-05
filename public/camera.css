@@ -113,6 +113,7 @@ body.ringlight .shutter { border-color: #222; }
 body.ringlight .shutter-inner { background: #222; }
 
 .thumb {
+  display: block;
   justify-self: start; width: 52px; height: 52px; border-radius: 10px; padding: 0;
   border: 2px solid rgba(255,255,255,.85); background: rgba(255,255,255,.08);
   overflow: visible; position: relative; cursor: pointer;

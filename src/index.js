@@ -158,7 +158,7 @@ async function uploadPhoto(request, env, event) {
     customMetadata: {
       uploader: cleanUploader(request.headers.get("x-uploader")),
       takenAt: new Date(takenAt).toISOString(),
-      camera: request.headers.get("x-camera") === "user" ? "front" : "back",
+      camera: { user: "front", library: "library" }[request.headers.get("x-camera")] || "back",
     },
   });
   return json({ ok: true, key, bytes: bytes.length }, 201);
@@ -175,6 +175,7 @@ async function listPhotos(env, event, cursor) {
       uploaded: o.uploaded,
       uploader: o.customMetadata?.uploader || null,
       takenAt: o.customMetadata?.takenAt || null,
+      source: o.customMetadata?.camera || null,     // front | back | library
     })),
     cursor: res.truncated ? res.cursor : null,
   };

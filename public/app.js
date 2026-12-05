@@ -236,7 +236,7 @@ $("reset").addEventListener("click", reset);
 /** No/invalid token: hide search and ask them to scan the venue QR code. */
 function lockOut() {
   try { localStorage.removeItem(TOKEN_KEY); } catch {}
-  $("camera-link").hidden = true;
+  $("photo-links").hidden = true;
   closeList();
   combo.hidden = true;
   result.hidden = true;
@@ -247,8 +247,9 @@ function lockOut() {
 // With no ?e= the server falls back to DEFAULT_EVENT (if configured).
 if (!TOKEN) lockOut();
 else {
-  const cam = $("camera-link");
-  cam.href = `/camera?e=${enc(EVENT)}&token=${enc(TOKEN)}`;
-  cam.hidden = false;
+  const q = `e=${enc(EVENT)}&token=${enc(TOKEN)}`;
+  $("camera-link").href = `/camera?${q}`;
+  $("share-link").href = `/share?${q}`;
+  $("photo-links").hidden = false;
   try { localStorage.setItem("seating.lastEvent", EVENT); } catch {}
 }

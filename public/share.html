@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f1e7">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <title>Deanna &amp; Rohan · Share your photos</title>
+  <link rel="preload" href="/fonts/pinyon-script-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/cormorant-garamond-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/share.css">
+  <script src="/photos.js" defer></script>
+  <script src="/share.js" defer></script>
+</head>
+<body>
+  <img class="bot palm-tr" src="/fan-palm.svg" alt="" aria-hidden="true">
+  <img class="bot vine-l" src="/vine.svg" alt="" aria-hidden="true">
+
+  <main class="share">
+    <header>
+      <h1 class="script share-title">Share your photos</h1>
+      <p class="caps">with Deanna &amp; Rohan</p>
+      <img class="sprig" src="/sprig.svg" alt="" aria-hidden="true">
+    </header>
+
+    <p id="locked" class="notice" hidden>Please scan the QR code at the venue to share photos.</p>
+
+    <div id="app" hidden>
+      <p class="intro">Tick the photos you'd like to send. Nothing is sent until you press <strong>Send</strong>.</p>
+
+      <!-- photos taken with the event camera, stored on this phone -->
+      <section class="group" aria-labelledby="ev-h">
+        <div class="group-head">
+          <h2 id="ev-h">From the event camera</h2>
+          <button id="ev-all" class="link-btn" type="button" hidden>Select all</button>
+        </div>
+        <p id="ev-empty" class="empty" hidden>
+          No event-camera photos on this phone yet.
+          <a class="inline-link" data-link="camera" href="/camera">Open the event camera</a>
+        </p>
+        <ul id="ev-grid" class="grid" role="list"></ul>
+      </section>
+
+      <!-- photos from the phone's own camera roll -->
+      <section class="group" aria-labelledby="ph-h">
+        <div class="group-head">
+          <h2 id="ph-h">From your phone</h2>
+        </div>
+        <label class="pick-btn" for="files">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>
+          Choose photos from your phone
+        </label>
+        <input id="files" class="sr-only" type="file" accept="image/*" multiple>
+        <ul id="ph-grid" class="grid" role="list"></ul>
+      </section>
+
+      <div class="name-field">
+        <label for="uploader" class="caps">Your name <span class="opt">(optional)</span></label>
+        <input id="uploader" type="text" autocomplete="name" maxlength="40" placeholder="So they know who took them">
+      </div>
+
+      <p id="pending" class="pending" hidden></p>
+
+      <p class="nav-links">
+        <a class="inline-link" data-link="camera" href="/camera">Event camera</a>
+        <span aria-hidden="true">·</span>
+        <a class="inline-link" data-link="seat" href="/">Find your seat</a>
+      </p>
+    </div>
+  </main>
+
+  <!-- actions for the current selection -->
+  <div id="bar" class="action-bar" role="region" aria-label="Selected photos" hidden>
+    <p id="sel-count" class="sel-count">Nothing selected</p>
+    <div class="bar-buttons">
+      <button id="save" class="secondary" type="button" disabled>Save to phone</button>
+      <button id="delete" class="secondary" type="button" disabled>Delete</button>
+      <button id="send" class="primary" type="button" disabled>Send</button>
+    </div>
+  </div>
+
+  <!-- full-size preview: look, select, delete, swipe to the next one -->
+  <dialog id="viewer" class="viewer" aria-labelledby="v-caption">
+    <div class="v-top">
+      <p id="v-caption" class="v-caption"></p>
+      <button id="v-close" class="v-btn" type="button" aria-label="Close preview">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="v-stage">
+      <img id="v-img" alt="">
+      <button id="v-prev" class="v-btn v-nav prev" type="button" aria-label="Previous photo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <button id="v-next" class="v-btn v-nav next" type="button" aria-label="Next photo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+    </div>
+    <div class="v-bottom">
+      <p id="v-status" class="v-status"></p>
+      <div class="v-actions">
+        <button id="v-delete" class="v-action" type="button">Delete</button>
+        <button id="v-select" class="v-action select" type="button" aria-pressed="false">Select to send</button>
+      </div>
+    </div>
+  </dialog>
+
+  <p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+</body>
+</html>

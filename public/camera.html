@@ -13,6 +13,7 @@
   <!-- manifest link is added by camera.js so start_url carries this event + token -->
   <title>Deanna &amp; Rohan · Camera</title>
   <link rel="stylesheet" href="/camera.css">
+  <script src="/photos.js" defer></script>
   <script src="/overlays.js" defer></script>
   <script src="/camera.js" defer></script>
 </head>
@@ -39,7 +40,7 @@
   <section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-describedby="sheet-text" hidden>
     <div class="sheet-card" tabindex="-1">
       <h1 id="sheet-title" class="script">Say cheese</h1>
-      <p id="sheet-text">Every photo you take here goes straight to Deanna &amp; Rohan.</p>
+      <p id="sheet-text">Photos stay on your phone. Afterwards, pick your favourites to send to Deanna &amp; Rohan.</p>
       <label for="uploader">Your name (optional)</label>
       <input id="uploader" type="text" autocomplete="name" maxlength="40" placeholder="So they know who took it">
       <button id="start" type="button" class="primary">Open camera</button>
@@ -67,10 +68,10 @@
 
   <!-- bottom controls, laid out like the phone camera apps -->
   <footer class="controls">
-    <button id="thumb" class="thumb" type="button" aria-label="Upload status">
+    <a id="thumb" class="thumb" href="/share" aria-label="Your photos. Choose which to send to Deanna and Rohan.">
       <img id="thumb-img" alt="" hidden>
       <span id="queue" class="badge" aria-hidden="true" hidden>0</span>
-    </button>
+    </a>
     <button id="shutter" class="shutter" type="button" aria-label="Take photo">
       <span class="shutter-inner"></span>
     </button>

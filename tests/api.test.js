@@ -193,6 +193,16 @@ test("admin lists newest first, downloads and deletes photos", async () => {
   assert.equal((await (await req("/api/admin/photos?e=photos", { headers: AUTH })).json()).photos.length, 2);
 });
 
+test("photos record where they came from (event camera front/back, or the guest's library)", async () => {
+  await load(SAMPLE, "sources");
+  for (const cam of ["user", "environment", "library", "bogus"]) {
+    assert.equal((await upload(JPEG, { event: "sources", headers: { "x-camera": cam } })).status, 201);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  const list = await (await req("/api/admin/photos?e=sources", { headers: AUTH })).json();
+  assert.deepEqual(list.photos.map((p) => p.source), ["back", "library", "back", "front"]);   // newest first
+});
+
 test("uploader name is sanitized", async () => {
   await load(SAMPLE, "names");
   await upload(JPEG, { event: "names", headers: { "x-uploader": "Aunt <b>Meera</b>" } });

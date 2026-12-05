@@ -3,12 +3,7 @@
 "use strict";
 
 // ---- event + token (same storage keys as the seat finder) -------------------
-const params = new URLSearchParams(location.search);
-const EVENT = params.get("e") || safeGet("seating.lastEvent") || "";
-const TOKEN_KEY = `seating.token.${EVENT || "_default"}`;
-const TOKEN = params.get("token") || safeGet(TOKEN_KEY) || "";
-if (EVENT) safeSet("seating.lastEvent", EVENT);
-if (params.get("token")) safeSet(TOKEN_KEY, params.get("token"));
+const { EVENT, TOKEN } = Photos;   // read from the URL / storage in photos.js
 // NOTE: the token stays in this page's URL on purpose: iOS home-screen apps get
 // their own storage, so the installed app must be able to read it from start_url.
 
@@ -26,7 +21,6 @@ let facing = "user";                       // always opens in selfie mode
 let filter = FILTERS.some((f) => f.id === safeGet("camera.filter")) ? safeGet("camera.filter") : "none";
 let flashOn = safeGet("camera.flash") === "1";
 let ringOn = safeGet("camera.ring") !== "0";
-let uploadedCount = Number(safeGet(`camera.uploaded.${EVENT}`) || 0);
 
 function safeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function safeSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
@@ -154,7 +148,7 @@ let encId = 0;
 const encWaiters = new Map();
 encoder?.addEventListener("message", (e) => {
   const w = encWaiters.get(e.data.id); encWaiters.delete(e.data.id);
-  e.data.error ? w?.rej(new Error(e.data.error)) : w?.res(e.data.blob);
+  e.data.error ? w?.rej(new Error(e.data.error)) : w?.res({ blob: e.data.blob, thumb: e.data.thumb });
 });
 
 /** Grab the current frame as fast as possible (ImageBitmap, or a canvas fallback). */
@@ -220,7 +214,11 @@ async function encodeFrame(frame, { mirror, aspect, filterId, rotate = 0 }) {
   ctx.restore();
   frame.close?.();
   if (overlay) ctx.drawImage(overlay, 0, 0, W, H);
-  return toJpeg(canvas);
+  const t = Math.min(1, 400 / Math.max(W, H));
+  const small = document.createElement("canvas");
+  small.width = Math.round(W * t); small.height = Math.round(H * t);
+  small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
+  return { blob: await toJpeg(canvas), thumb: await toJpeg(small) };
 }
 
 /** Tiny thumbnail straight from the frame: no full-size JPEG decode. */
@@ -322,98 +320,27 @@ async function takePhoto() {
   try {
     const frame = shot.frame ?? (await decodeBlob(shot.blob));
     thumbFromFrame(frame, mirror);
-    const blob = await encodeFrame(frame, { mirror, aspect, filterId, rotate });
-    await queueAdd({ blob, takenAt, camera: cameraUsed });
+    const { blob, thumb } = await encodeFrame(frame, { mirror, aspect, filterId, rotate });
+    await Photos.galleryAdd({ blob, thumb, takenAt, camera: cameraUsed, filter: filterId });
+    firstSaveHint();
   } catch (err) {
     console.warn(err);
     toast("Couldn't save that one. Try again.");
   } finally {
-    processing--; refreshBadge(); pump();
+    processing--; refreshBadge();
   }
 }
 
-// ---- upload queue (IndexedDB) -------------------------------------------------
-let dbp;
-function db() {
-  return (dbp ??= new Promise((res, rej) => {
-    const r = indexedDB.open("event-camera", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("queue", { keyPath: "id", autoIncrement: true });
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  }));
-}
-async function store(mode) { return (await db()).transaction("queue", mode).objectStore("queue"); }
-const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-
-async function queueAdd(item) { return req((await store("readwrite")).add({ ...item, event: EVENT })); }
-async function queueCount() { return req((await store("readonly")).count()); }
-async function queueDelete(id) { return req((await store("readwrite")).delete(id)); }
-async function queueFirst() {
-  const s = await store("readonly");
-  return new Promise((res, rej) => {
-    const c = s.openCursor();
-    c.onsuccess = () => res(c.result ? c.result.value : null);
-    c.onerror = () => rej(c.error);
-  });
-}
-
+// ---- photo count on the thumbnail (photos on this phone not yet sent) -------
 async function refreshBadge() {
-  const n = (await queueCount().catch(() => 0)) + processing;
-  badge.hidden = n === 0 && uploadedCount === 0;
-  badge.classList.toggle("done", n === 0);
-  badge.textContent = n === 0 ? "✓" : String(n);
+  const n = (await Photos.unsentCount().catch(() => 0)) + processing;
+  badge.hidden = n === 0;
+  badge.textContent = String(n);
   $("thumb").setAttribute("aria-label", n
-    ? `${n} photo${n === 1 ? "" : "s"} waiting to upload`
-    : `${uploadedCount} photo${uploadedCount === 1 ? "" : "s"} shared with Deanna and Rohan`);
+    ? `Your photos: ${n} not sent yet. View, delete, or choose which to send.`
+    : "Your photos. View, delete, or choose which to send.");
 }
-
-let pumping = false, retryDelay = 2000, tokenRejected = false;
-async function pump() {
-  if (pumping || tokenRejected) return;
-  pumping = true;
-  try {
-    for (;;) {
-      const item = await queueFirst();
-      if (!item) break;
-      if (!navigator.onLine) { scheduleRetry(); break; }
-      let res;
-      try {
-        res = await fetch(`/api/photos?e=${encodeURIComponent(item.event || EVENT)}`, {
-          method: "POST",
-          headers: {
-            "content-type": "image/jpeg",
-            "x-guest-token": TOKEN,
-            "x-uploader": safeGet("camera.uploader") || "",
-            "x-taken-at": String(item.takenAt),
-            "x-camera": item.camera,
-          },
-          body: item.blob,
-        });
-      } catch { scheduleRetry(); break; }               // network blip: keep it queued
-
-      if (res.status === 201) {
-        await queueDelete(item.id);
-        uploadedCount++; safeSet(`camera.uploaded.${EVENT}`, String(uploadedCount));
-        retryDelay = 2000;
-        refreshBadge();
-      } else if (res.status === 403) {
-        tokenRejected = true;
-        toast("This camera link has expired. Please rescan the QR code.", 5000);
-        break;
-      } else if (res.status === 413 || res.status === 415) {
-        await queueDelete(item.id);                      // can never succeed: drop it
-        refreshBadge();
-      } else { scheduleRetry(); break; }                 // 5xx etc.
-    }
-  } finally { pumping = false; }
-}
-let retryTimer;
-function scheduleRetry() {
-  clearTimeout(retryTimer);
-  retryTimer = setTimeout(pump, retryDelay);
-  retryDelay = Math.min(retryDelay * 2, 60000);
-}
-addEventListener("online", () => { retryDelay = 2000; pump(); });
+Photos.on("change", refreshBadge);
 
 // ---- filters: picker, swipe, live preview ------------------------------------
 const filtersEl = $("filters");
@@ -557,11 +484,14 @@ ringBtn.addEventListener("click", () => {
   toast(ringOn ? "Ring light on" : "Ring light off", 1000);
 });
 
-$("thumb").addEventListener("click", async () => {
-  const n = await queueCount().catch(() => 0);
-  toast(n ? `${n} waiting to upload. They'll send when you have signal.`
-          : `${uploadedCount} photo${uploadedCount === 1 ? "" : "s"} shared with Deanna & Rohan`, 3000);
-});
+$("thumb").href = `${Photos.links.share}#latest`;   // opens on the newest photo
+
+/** First photo ever: explain where it went. */
+function firstSaveHint() {
+  if (safeGet("camera.savedHint")) return;
+  safeSet("camera.savedHint", "1");
+  toast("Saved on your phone. Tap the photo to choose which ones to send.", 4500);
+}
 
 // Pause the camera in the background (battery; iOS also requires a restart)
 document.addEventListener("visibilitychange", () => {
@@ -610,7 +540,7 @@ startBtn.addEventListener("click", begin);
 // ---- boot ---------------------------------------------------------------------
 (function boot() {
   refreshBadge();
-  pump();
+  Photos.pump();                       // finish any sends started earlier
   if (!EVENT || !TOKEN) {
     sheetText.textContent = "Please scan the QR code at the venue to open the camera.";
     nameInput.hidden = true;

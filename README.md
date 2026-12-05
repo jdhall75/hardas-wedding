@@ -85,9 +85,30 @@ installable PWA: Android shows an install button, and on iPhone the guest uses
 Share › Add to Home Screen. The installed app opens full screen and straight
 into the viewfinder.
 
+- **Photos stay on the phone.** The camera saves every shot (with its filter) in
+  the browser's storage on the guest's phone; nothing is uploaded automatically.
+  The badge on the thumbnail counts photos not sent yet.
 - **Shutter** sits in the middle at the bottom, like the stock camera apps. The
-  thumbnail on the left shows the last shot and the upload status; the switch
-  button is on the right.
+  thumbnail on the left opens the newest photo full size; the switch button is
+  on the right.
+
+## Share page (`/share`)
+
+Where guests choose what goes to the couple. Linked from the seat finder, from
+the camera's thumbnail, and at `/share?e=<event>&token=<token>`.
+
+- **From the event camera:** every shot on this phone. Tap a photo to see it
+  full size (swipe or use the arrows to move between them, select it, or delete
+  it); tap the circle in the corner to select without opening.
+- **From your phone:** a picker for the phone's own photos. They're converted
+  to JPEG on the phone first, which also strips location and other metadata. A
+  photo already sent from this phone is marked "Already sent".
+- **Send** uploads only the selected photos, with retry; they keep sending after
+  the page is closed and the next time the camera or share page opens.
+  **Save to phone** copies event-camera photos to the camera roll (share sheet)
+  or downloads. **Delete** takes two taps.
+- In the admin photo list, each photo's `source` is `front`, `back` (event
+  camera) or `library` (picked from the guest's phone).
 - **Flash (back camera):** uses the camera's own flash where the browser allows it
   (Chrome on Android through ImageCapture), and falls back to the torch. iPhone
   browsers don't give web apps the flash or torch, so the button is hidden there.
