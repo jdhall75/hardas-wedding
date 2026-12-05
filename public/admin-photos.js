@@ -1,24 +1,21 @@
-// Admin photos: the same select / preview / act pattern as the guests' share page.
+// Admin photos: the shared gallery (gallery.js) wired to R2.
 // Tap a photo to see it full size; tap the circle to select. Download the selection
 // as one zip, or delete it (two taps). Uses $, call, ev, auth and show from admin.html.
 "use strict";
 
-const P = (() => {
+(() => {
+  const { plural } = Gallery;
   const grid = $("grid"), bar = $("bar"), selCount = $("sel-count");
-  const dlBtn = $("a-download"), delBtn = $("a-delete"), allBtn = $("sel-all"), srEl = $("sr");
-  const photos = new Map();          // key -> {key, uploader, takenAt, source, url?}
-  const selected = new Set();
+  const dlBtn = $("a-download"), delBtn = $("a-delete"), allBtn = $("sel-all"), clearBtn = $("a-clear");
   let cursor = null;
 
-  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const timeOf = (p) => new Date(p.takenAt || p.uploaded);
-  const caption = (p) => [p.uploader, timeOf(p).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })].filter(Boolean).join(" · ");
-  const label = (p) => `Photo${p.uploader ? ` by ${p.uploader}` : ""}, taken at ${timeOf(p).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
-  function announce(msg) { srEl.textContent = ""; setTimeout(() => (srEl.textContent = msg), 50); }
+  const hhmm = (p) => timeOf(p).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const SOURCE = { library: "From the guest's own camera roll", front: "Taken with the event camera", back: "Taken with the event camera" };
 
-  // ---- loading images (they need the admin header, so fetch as blobs when visible) ----
-  const blobs = new Map();           // key -> Blob, for tiles already loaded
-  async function photoBlob(key, keep = true) {        // keep=false for bulk saves: don't hold them all in memory
+  // ---- photos need the admin header, so they're fetched as blobs -------------------------
+  const blobs = new Map();           // key -> Blob, for photos already on screen
+  async function photoBlob(key, keep = true) {        // keep=false for bulk saves: don't hold them all
     if (blobs.has(key)) return blobs.get(key);
     const r = await fetch(`/api/admin/photo?e=${encodeURIComponent(ev())}&key=${encodeURIComponent(key)}`, { headers: auth() });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -26,66 +23,40 @@ const P = (() => {
     if (keep) blobs.set(key, b);
     return b;
   }
-  async function urlFor(key) {
-    const p = photos.get(key);
-    if (!p.url) p.url = URL.createObjectURL(await photoBlob(key));
-    return p.url;
-  }
-  const seen = new IntersectionObserver((entries) => {
-    for (const en of entries) {
-      if (!en.isIntersecting) continue;
-      seen.unobserve(en.target);
-      const img = en.target;
-      urlFor(img.dataset.key).then((u) => (img.src = u)).catch(() => (img.alt = "Couldn't load this photo"));
-    }
-  }, { rootMargin: "400px" });
+  const forget = (p) => { if (p?.thumbUrl) URL.revokeObjectURL(p.thumbUrl); blobs.delete(p?.key); };
 
-  // ---- tiles -------------------------------------------------------------------------------
-  function tile(p) {
-    const li = document.createElement("li");
-    li.className = "tile";
-    li.dataset.key = p.key;
-    const id = `pick-${p.key.replace(/[^a-z0-9]/gi, "")}`;
-    li.innerHTML = `
-      <button class="view" type="button"><img alt="" decoding="async"></button>
-      <input type="checkbox" class="pick" id="${id}">
-      <label for="${id}" class="tick-hit"><span class="tick" aria-hidden="true"></span></label>
-      <span class="status info"></span>`;
-    const img = li.querySelector("img");
-    img.dataset.key = p.key;
-    li.querySelector(".view").setAttribute("aria-label", `View ${label(p)}`);
-    li.querySelector(".view").addEventListener("click", () => openViewer(p.key));
-    const box = li.querySelector(".pick");
-    box.setAttribute("aria-label", `Select ${label(p)}`);
-    box.addEventListener("change", () => { box.checked ? selected.add(p.key) : selected.delete(p.key); paint(p.key); updateBar(); });
-    li.querySelector(".status").textContent = caption(p) || "Guest";
-    seen.observe(img);
-    return li;
-  }
-  function paint(key) {
-    const li = grid.querySelector(`.tile[data-key="${CSS.escape(key)}"]`);
-    if (!li) return;
-    const on = selected.has(key);
-    li.querySelector(".pick").checked = on;
-    li.classList.toggle("on", on);
-  }
+  const g = Gallery.create({
+    sr: $("sr"),
+    tileStatus: (p) => ({ text: [p.uploader, hhmm(p)].filter(Boolean).join(" · "), state: "info" }),
+    loadThumb: async (p) => URL.createObjectURL(await photoBlob(p.key)),
+    loadFull: async (p) => p.thumbUrl || URL.createObjectURL(await photoBlob(p.key)),
+    viewerStatus: (p) => SOURCE[p.source] || "",
+    actions: [
+      { id: "v-delete", text: "Delete", advance: true,
+        confirm: () => ({ text: "Tap again to delete", prompt: "Tap again to delete this photo for good." }),
+        async run(p, key) {
+          try { await deleteKeys([key]); } catch (err) { show(false, `Delete failed: ${err.message}`); throw err; }
+          g.announce("Photo deleted.");
+        } },
+      { id: "v-download", text: "Download",
+        run: (p, key) => download([key]).catch((err) => show(false, `Download failed: ${err.message}`)) },
+    ],
+    onSelect: () => updateBar(),
+  });
 
   // ---- paging ------------------------------------------------------------------------------
   const setStatus = (extra = "") => ($("photo-status").textContent =
-    `${plural(photos.size, "photo")}${cursor ? " shown (more to load)" : ""}${extra}`);
+    `${plural(g.items.size, "photo")}${cursor ? " shown (more to load)" : ""}${extra}`);
 
   async function page(reset) {
-    if (reset) {
-      cursor = null; selected.clear(); grid.replaceChildren();
-      for (const p of photos.values()) if (p.url) URL.revokeObjectURL(p.url);
-      photos.clear(); blobs.clear();
-    }
+    if (reset) { cursor = null; for (const p of g.items.values()) forget(p); g.clear(); }
     const j = await call("GET", "photos", undefined, cursor);
     if (!j) return;
-    for (const p of j.photos) { photos.set(p.key, p); grid.append(tile(p)); }
+    for (const p of j.photos) g.add(p.key, { ...p, label: `Photo${p.uploader ? ` by ${p.uploader}` : ""}, taken at ${hhmm(p)}` });
+    g.render(grid, j.photos.map((p) => p.key));
     cursor = j.cursor;
     $("more").hidden = !cursor;
-    $("photo-tools").hidden = photos.size === 0;
+    $("photo-tools").hidden = g.items.size === 0;
     setStatus();
     updateBar();
   }
@@ -93,47 +64,30 @@ const P = (() => {
   $("more").addEventListener("click", () => page(false));
 
   allBtn.addEventListener("click", () => {
-    const all = [...photos.keys()];
-    const allOn = all.length && all.every((k) => selected.has(k));
-    all.forEach((k) => (allOn ? selected.delete(k) : selected.add(k)));
-    all.forEach(paint);
-    updateBar();
-    announce(allOn ? "Selection cleared." : `${plural(all.length, "photo")} selected.`);
+    const all = [...g.items.keys()];
+    const allOn = all.length && all.every((k) => g.selected.has(k));
+    g.setSelected(all, !allOn);
+    g.announce(allOn ? "Selection cleared." : `${plural(all.length, "photo")} selected.`);
+  });
+  clearBtn.addEventListener("click", () => {
+    g.setSelected([...g.selected], false);
+    g.announce("Selection cleared.");
   });
 
-  $("a-clear").addEventListener("click", () => {
-    const keys = [...selected];
-    selected.clear(); keys.forEach(paint); updateBar();
-    announce("Selection cleared.");
-  });
+  // ---- action bar ----------------------------------------------------------------------------
+  const selectedKeys = () => g.order().filter((k) => g.selected.has(k));   // on-screen order
+  const labelDelete = () => { const n = g.selected.size; delBtn.textContent = `Delete${n ? ` ${n}` : ""}`; };
 
-  // ---- action bar -------------------------------------------------------------------------------
   function updateBar() {
-    const n = selected.size, all = photos.size;
+    const n = g.selected.size, all = g.items.size;
     bar.hidden = all === 0;
     document.body.classList.toggle("has-bar", all > 0);
-    $("a-clear").disabled = n === 0;
     selCount.textContent = n ? `${plural(n, "photo")} selected` : "Nothing selected";
-    dlBtn.disabled = delBtn.disabled = n === 0;
+    dlBtn.disabled = delBtn.disabled = clearBtn.disabled = n === 0;
     dlBtn.textContent = n > 1 ? `Download ${n} (zip)` : "Download";
-    allBtn.textContent = all && [...photos.keys()].every((k) => selected.has(k)) ? "Select none" : `Select all ${all}`;
-    disarm(delBtn, `Delete${n ? ` ${n}` : ""}`);
-  }
-
-  // Two taps to delete, everywhere (no browser dialogs)
-  const armed = new WeakMap();
-  function disarm(btn, text) {
-    clearTimeout(armed.get(btn)); armed.delete(btn);
-    btn.classList.remove("armed");
-    if (text) btn.textContent = text;
-  }
-  function arm(btn, prompt, resetText) {
-    if (armed.has(btn)) { disarm(btn, resetText); return true; }   // second tap: go
-    btn.classList.add("armed");
-    btn.textContent = "Tap again to delete";
-    announce(prompt);
-    armed.set(btn, setTimeout(() => disarm(btn, resetText), 4000));
-    return false;
+    allBtn.textContent = all && [...g.items.keys()].every((k) => g.selected.has(k)) ? "Select none" : `Select all ${all}`;
+    delTap.disarm();
+    labelDelete();
   }
 
   async function deleteKeys(keys) {
@@ -144,29 +98,29 @@ const P = (() => {
       });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
     }
-    for (const k of keys) {
-      const p = photos.get(k);
-      if (p?.url) URL.revokeObjectURL(p.url);
-      photos.delete(k); blobs.delete(k); selected.delete(k);
-      grid.querySelector(`.tile[data-key="${CSS.escape(k)}"]`)?.remove();
-    }
+    for (const k of keys) forget(g.remove(k));
     setStatus();
     updateBar();
   }
 
-  delBtn.addEventListener("click", async () => {
-    const keys = [...selected];
-    if (!keys.length) return;
-    if (!arm(delBtn, `Tap Delete again to remove ${plural(keys.length, "photo")} for good.`, `Delete ${keys.length}`)) return;
-    delBtn.disabled = true;
-    try { await deleteKeys(keys); announce(`${plural(keys.length, "photo")} deleted.`); }
-    catch (err) { show(false, `Delete failed: ${err.message}`); updateBar(); }
+  const delTap = Gallery.twoTap(delBtn, {
+    announce: g.announce,
+    armed: () => ({ text: "Tap again to delete",
+                    prompt: `Tap Delete again to remove ${plural(g.selected.size, "photo")} for good.` }),
+    reset: labelDelete,
+    async run() {
+      const keys = selectedKeys();
+      if (!keys.length) return;
+      delBtn.disabled = true;
+      try { await deleteKeys(keys); g.announce(`${plural(keys.length, "photo")} deleted.`); }
+      catch (err) { show(false, `Delete failed: ${err.message}`); updateBar(); }
+    },
   });
 
   // ---- download: one photo as a JPEG, several as one zip --------------------------------------
   function fileName(p, used) {
     const stamp = (p.takenAt || p.uploaded || "").replace(/[:.]/g, "-").replace(/Z$/, "");
-    let base = `${stamp}${p.uploader ? "_" + p.uploader.replace(/[^\w-]+/g, "-") : ""}` || "photo";
+    const base = `${stamp}${p.uploader ? "_" + p.uploader.replace(/[^\w-]+/g, "-") : ""}` || "photo";
     let name = `${base}.jpg`, n = 2;
     while (used.has(name)) name = `${base}-${n++}.jpg`;
     used.add(name);
@@ -183,7 +137,7 @@ const P = (() => {
   async function download(keys) {
     const used = new Set();
     if (keys.length === 1) {
-      const p = photos.get(keys[0]);
+      const p = g.get(keys[0]);
       save(await photoBlob(p.key), fileName(p, used));
       return;
     }
@@ -191,7 +145,7 @@ const P = (() => {
     let done = 0, next = 0;
     async function worker() {                          // 4 downloads at a time
       while (next < keys.length) {
-        const i = next++, p = photos.get(keys[i]);
+        const i = next++, p = g.get(keys[i]);
         files[i] = { name: fileName(p, used), date: timeOf(p), data: new Uint8Array(await (await photoBlob(p.key, false)).arrayBuffer()) };
         selCount.textContent = `Preparing zip: ${++done} of ${keys.length}`;
       }
@@ -199,80 +153,17 @@ const P = (() => {
     await Promise.all([worker(), worker(), worker(), worker()]);
     selCount.textContent = "Building zip…";
     await new Promise(requestAnimationFrame);
-    const zip = Zip.build(files);
-    save(zip, `deanna-rohan-photos-${keys.length}.zip`);
-    announce(`Downloaded ${plural(keys.length, "photo")} as a zip file.`);
+    save(Zip.build(files), `deanna-rohan-photos-${keys.length}.zip`);
+    g.announce(`Downloaded ${plural(keys.length, "photo")} as a zip file.`);
   }
 
   dlBtn.addEventListener("click", async () => {
-    const keys = [...photos.keys()].filter((k) => selected.has(k));   // in on-screen order
+    const keys = selectedKeys();
     if (!keys.length) return;
     dlBtn.disabled = delBtn.disabled = true;
     try { await download(keys); }
     catch (err) { show(false, `Download failed: ${err.message}`); }
     finally { updateBar(); }
-  });
-
-  // ---- full-size viewer (same as the share page) -----------------------------------------------
-  const viewer = $("viewer"), vImg = $("v-img");
-  let vKey = null;
-  const order = () => [...grid.querySelectorAll(".tile")].map((li) => li.dataset.key);
-
-  async function openViewer(key) {
-    const p = photos.get(key);
-    if (!p) return;
-    vKey = key;
-    const keys = order(), i = keys.indexOf(key);
-    vImg.removeAttribute("src");
-    vImg.alt = label(p);
-    $("v-caption").textContent = `${label(p)} · ${i + 1} of ${keys.length}`;
-    $("v-prev").disabled = i <= 0;
-    $("v-next").disabled = i >= keys.length - 1;
-    paintViewer();
-    if (!viewer.open) viewer.showModal();
-    try { const u = await urlFor(key); if (vKey === key) vImg.src = u; }
-    catch { $("v-status").textContent = "Couldn't load this photo"; }
-  }
-  function paintViewer() {
-    const p = photos.get(vKey);
-    if (!p) return;
-    const on = selected.has(vKey);
-    $("v-select").setAttribute("aria-pressed", String(on));
-    $("v-select").textContent = on ? "Selected ✓" : "Select";
-    $("v-status").textContent = p.source === "library" ? "From the guest's own camera roll" : p.source ? "Taken with the event camera" : "";
-    disarm($("v-delete"), "Delete");
-  }
-  const step = (d) => { const k = order(), i = k.indexOf(vKey) + d; if (i >= 0 && i < k.length) openViewer(k[i]); };
-
-  $("v-close").addEventListener("click", () => viewer.close());
-  $("v-prev").addEventListener("click", () => step(-1));
-  $("v-next").addEventListener("click", () => step(1));
-  viewer.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
-    if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
-  });
-  viewer.addEventListener("close", () => grid.querySelector(`.tile[data-key="${CSS.escape(vKey || "")}"] .view`)?.focus());
-  let sw = null;
-  vImg.addEventListener("pointerdown", (e) => (sw = { x: e.clientX, y: e.clientY }));
-  vImg.addEventListener("pointerup", (e) => {
-    if (!sw) return;
-    const dx = e.clientX - sw.x, dy = e.clientY - sw.y; sw = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
-  });
-  $("v-select").addEventListener("click", () => {
-    selected.has(vKey) ? selected.delete(vKey) : selected.add(vKey);
-    paint(vKey); paintViewer(); updateBar();
-    announce(selected.has(vKey) ? "Selected" : "Not selected");
-  });
-  $("v-download").addEventListener("click", () => download([vKey]).catch((err) => show(false, `Download failed: ${err.message}`)));
-  $("v-delete").addEventListener("click", async () => {
-    if (!arm($("v-delete"), "Tap again to delete this photo for good.", "Delete")) return;
-    const k = order(), i = k.indexOf(vKey), nextKey = k[i + 1] ?? k[i - 1] ?? null;
-    try {
-      await deleteKeys([vKey]);
-      announce("Photo deleted.");
-      nextKey ? openViewer(nextKey) : viewer.close();
-    } catch (err) { show(false, `Delete failed: ${err.message}`); }
   });
 
   // ---- desktop Chrome/Edge: stream every photo straight into a folder --------------------------
@@ -303,6 +194,4 @@ const P = (() => {
     } while (c);
     setStatus(` · saved ${n}, done`);
   });
-
-  return { page };
 })();

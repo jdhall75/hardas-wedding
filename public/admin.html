@@ -29,9 +29,8 @@
     .photo-tools { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; }
     .photo-tools p { margin: 0; font-size: 1rem; color: var(--forest-ink); }
     .photo-tools .link-btn { flex: none; }
-    .tile .status { left: 0; right: 0; bottom: 0; top: auto; max-width: none; border-radius: 0; text-align: left;
+    .tile .status[data-state="info"] { left: 0; right: 0; bottom: 0; top: auto; max-width: none; border-radius: 0; text-align: left;
                     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .admin-viewer .v-actions { grid-template-columns: 1fr 1fr 1.4fr; }
     body.has-bar main { padding-bottom: 9rem; }
     @media (min-width: 700px) { main { width: min(100%, 52rem); } }
     a { color: var(--forest); }
@@ -93,32 +92,6 @@
       <button id="a-download" class="primary" type="button" disabled>Download</button>
     </div>
   </div>
-
-  <dialog id="viewer" class="viewer admin-viewer" aria-labelledby="v-caption">
-    <div class="v-top">
-      <p id="v-caption" class="v-caption"></p>
-      <button id="v-close" class="v-btn" type="button" aria-label="Close preview">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
-      </button>
-    </div>
-    <div class="v-stage">
-      <img id="v-img" alt="">
-      <button id="v-prev" class="v-btn v-nav prev" type="button" aria-label="Previous photo">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-      </button>
-      <button id="v-next" class="v-btn v-nav next" type="button" aria-label="Next photo">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-      </button>
-    </div>
-    <div class="v-bottom">
-      <p id="v-status" class="v-status"></p>
-      <div class="v-actions">
-        <button id="v-delete" class="v-action" type="button">Delete</button>
-        <button id="v-download" class="v-action" type="button">Download</button>
-        <button id="v-select" class="v-action select" type="button" aria-pressed="false">Select</button>
-      </div>
-    </div>
-  </dialog>
 
   <script>
     "use strict";
@@ -192,6 +165,7 @@
     });
   </script>
   <script src="/zip.js"></script>
+  <script src="/gallery.js"></script>
   <script src="/admin-photos.js"></script>
 </body>
 </html>

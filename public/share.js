@@ -9,16 +9,10 @@ const MAX_EDGE = 4032, JPEG_QUALITY = 0.9, THUMB = 400;
 
 const evGrid = $("ev-grid"), phGrid = $("ph-grid");
 const sendBtn = $("send"), saveBtn = $("save"), delBtn = $("delete");
-const selCount = $("sel-count"), srEl = $("sr");
-
-/** key -> item. Keys: "g<id>" event-camera photo, "l<n>" library photo picked this visit. */
-const items = new Map();
-const selected = new Set();
-let libSeq = 0;
-
-function announce(msg) { srEl.textContent = ""; setTimeout(() => (srEl.textContent = msg), 50); }
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const selCount = $("sel-count");
+const { plural } = Gallery;
 const timeLabel = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+let libSeq = 0;
 
 // ---- status text shown on each tile --------------------------------------------
 const STATUS = {
@@ -27,45 +21,43 @@ const STATUS = {
   unreadable: "Can't open this photo", rejected: "Couldn't send", expired: "Link expired",
 };
 
-// ---- tiles -----------------------------------------------------------------------
-function tile(key) {
-  const it = items.get(key);
-  const li = document.createElement("li");
-  li.className = "tile";
-  li.dataset.key = key;
-  const id = `pick-${key}`;
-  li.innerHTML = `
-    <button class="view" type="button" aria-describedby="st-${key}"><img alt="" decoding="async"></button>
-    <input type="checkbox" class="pick" id="${id}" aria-describedby="st-${key}">
-    <label for="${id}" class="tick-hit"><span class="tick" aria-hidden="true"></span></label>
-    <span class="status" id="st-${key}"></span>`;
-  const img = li.querySelector("img");
-  if (it.thumbUrl) img.src = it.thumbUrl; else img.hidden = true;
-  li.querySelector(".view").setAttribute("aria-label", `View ${it.label}`);
-  li.querySelector(".view").addEventListener("click", () => openViewer(key));
-  const box = li.querySelector("input");
-  box.setAttribute("aria-label", `Select ${it.label}`);
-  box.addEventListener("change", () => {
-    box.checked ? selected.add(key) : selected.delete(key);
-    li.classList.toggle("on", box.checked);
-    updateBar();
-  });
-  return li;
-}
+/** Keys: "g<id>" event-camera photo, "l<n>" library photo picked this visit. */
+const g = Gallery.create({
+  sr: $("sr"),
+  tileStatus: (it) => ({ text: STATUS[it.status] || "", state: it.status }),
+  canSelect: (it) => it.status !== "unreadable",
+  isDone: (it) => it.status === "sent" || it.status === "sent-before",
+  viewerStatus: (it) => STATUS[it.status] || "",
+  selectLabel: (it, on) => (on ? "Selected ✓" : it.status === "ready" ? "Select to send" : "Select"),
+  async loadFull(it) {
+    if (it.kind === "gallery") return (await Photos.galleryGet(it.id))?.blob;
+    return it.status !== "unreadable" ? it.file : null;
+  },
+  actions: [{
+    id: "v-delete", advance: true,
+    text: (it) => (it.kind === "library" ? "Remove" : "Delete"),
+    aria: (it) => (it.kind === "library" ? "Remove this photo from the list" : "Delete this photo from your phone"),
+    confirm: (it) => it.kind === "gallery" && {
+      text: "Tap again to delete", aria: "Tap again to delete this photo from your phone",
+      prompt: "Tap again to delete this photo from your phone.",
+    },
+    async run(it, key) {
+      if (it.kind === "library") dropLibrary(key);
+      else { await Photos.galleryDelete([it.id]); await loadGallery(); }
+      g.announce(it.kind === "library" ? "Removed from the list." : "Photo deleted.");
+      updateBar();
+    },
+  }],
+  onSelect: () => updateBar(),
+  onViewerClose: () => {
+    if (location.hash === "#latest") history.replaceState(null, "", location.pathname + location.search);
+  },
+});
+const { items, selected, announce } = g;
 
-function paintTile(key) {
-  const it = items.get(key);
-  const li = document.querySelector(`.tile[data-key="${key}"]`);
-  if (!it || !li) return;
-  const box = li.querySelector("input");
-  box.checked = selected.has(key);
-  box.disabled = it.status === "unreadable";
-  li.classList.toggle("on", box.checked);
-  li.classList.toggle("done", it.status === "sent" || it.status === "sent-before");
-  const st = li.querySelector(".status");
-  st.textContent = STATUS[it.status] || "";
-  st.hidden = !st.textContent;
-  st.dataset.state = it.status;
+function dropLibrary(key) {
+  const it = g.remove(key);
+  if (it?.thumbUrl) URL.revokeObjectURL(it.thumbUrl);
 }
 
 // ---- event-camera photos ---------------------------------------------------------
@@ -81,7 +73,7 @@ async function loadGallery() {
     if (!thumbUrls.has(key) && r.thumb) thumbUrls.set(key, URL.createObjectURL(r.thumb));
     const prev = items.get(key);
     const status = r.sentAt ? "sent" : queued.has(r.id) ? (prev?.status === "sending" ? "sending" : "queued") : "ready";
-    items.set(key, {
+    g.add(key, {
       kind: "gallery", id: r.id, takenAt: r.takenAt, thumbUrl: thumbUrls.get(key), status,
       label: `Event camera photo ${rows.length - i}, taken at ${timeLabel(r.takenAt)}`,
     });
@@ -90,16 +82,12 @@ async function loadGallery() {
   // drop deleted ones
   for (const key of [...items.keys()]) {
     if (key.startsWith("g") && !seen.has(key)) {
-      items.delete(key); selected.delete(key);
+      g.remove(key);
       URL.revokeObjectURL(thumbUrls.get(key) || ""); thumbUrls.delete(key);
     }
   }
-  // render in order, reusing existing tiles
   const keys = rows.map((r) => `g${r.id}`);
-  const existing = new Map([...evGrid.children].map((li) => [li.dataset.key, li]));
-  keys.forEach((key) => evGrid.append(existing.get(key) || tile(key)));
-  for (const [key, li] of existing) if (!seen.has(key)) li.remove();
-  keys.forEach(paintTile);
+  g.render(evGrid, keys);
   $("ev-empty").hidden = keys.length > 0;
   $("ev-all").hidden = !rows.some((r) => !r.sentAt);
   updateBar();
@@ -108,10 +96,8 @@ async function loadGallery() {
 $("ev-all").addEventListener("click", () => {
   const unsent = [...items].filter(([k, it]) => it.kind === "gallery" && it.status === "ready").map(([k]) => k);
   const allOn = unsent.every((k) => selected.has(k));
-  unsent.forEach((k) => (allOn ? selected.delete(k) : selected.add(k)));
-  unsent.forEach(paintTile);
+  g.setSelected(unsent, !allOn);
   $("ev-all").textContent = allOn ? "Select all" : "Select none";
-  updateBar();
 });
 
 // ---- photos from the phone's library -------------------------------------------------
@@ -125,22 +111,19 @@ $("files").addEventListener("change", async (e) => {
     const key = `l${++libSeq}`;
     const it = { kind: "library", file, takenAt: file.lastModified || Date.now(), status: "preparing",
                  label: `Photo from your phone: ${file.name || "photo"}` };
-    items.set(key, it);
-    phGrid.append(tile(key));
-    paintTile(key);
+    g.add(key, it);
+    g.render(phGrid, [key]);
     try {
       it.hash = await Photos.fileHash(file);
       const bmp = await createImageBitmap(file);
-      it.thumbUrl = URL.createObjectURL(await toJpeg(bmp, THUMB, 0.75));
+      g.setThumb(key, URL.createObjectURL(await toJpeg(bmp, THUMB, 0.75)));
       bmp.close?.();
-      const im = document.querySelector(`.tile[data-key="${key}"] img`);
-      im.src = it.thumbUrl; im.hidden = false;
       if (sent.has(it.hash)) it.status = "sent-before";
       else { it.status = "ready"; selected.add(key); }
     } catch {
       it.status = "unreadable";
     }
-    paintTile(key);
+    g.paint(key);
   }
   const ok = [...items.values()].filter((i) => i.kind === "library" && i.status === "ready").length;
   announce(`${plural(ok, "photo")} from your phone ready to send.`);
@@ -195,7 +178,8 @@ function updateBar() {
   sendBtn.disabled = sendable.length === 0;
   saveBtn.disabled = gallery.length === 0;
   delBtn.disabled = sel.length === 0;
-  disarmDelete();
+  delTap.disarm();
+  labelDelete();
 }
 
 sendBtn.addEventListener("click", async () => {
@@ -205,14 +189,14 @@ sendBtn.addEventListener("click", async () => {
   const galleryIds = [], library = [];
   for (const [key, it] of sendable) {
     selected.delete(key);
-    if (it.kind === "gallery") { galleryIds.push(it.id); it.status = "queued"; paintTile(key); continue; }
-    it.status = "preparing"; paintTile(key);
+    if (it.kind === "gallery") { galleryIds.push(it.id); it.status = "queued"; g.paint(key); continue; }
+    it.status = "preparing"; g.paint(key);
     try {
       const blob = await toJpeg(await createImageBitmap(it.file));
       library.push({ blob, hash: it.hash, takenAt: it.takenAt, ref: key });
       it.status = "queued";
     } catch { it.status = "unreadable"; }
-    paintTile(key);
+    g.paint(key);
   }
   announce(`Sending ${plural(galleryIds.length + library.length, "photo")} to Deanna and Rohan.`);
   await Photos.send({ galleryIds, library });
@@ -220,38 +204,28 @@ sendBtn.addEventListener("click", async () => {
 });
 
 // Delete: event-camera photos are removed from this phone; picked phone photos just leave the list.
-let deleteArmed = false, deleteTimer;
-function disarmDelete() {
-  deleteArmed = false; clearTimeout(deleteTimer);
+function labelDelete() {
   const { sel } = counts();
   delBtn.textContent = "Delete";
   delBtn.setAttribute("aria-label", sel.length ? `Delete ${plural(sel.length, "selected photo")}` : "Delete");
-  delBtn.classList.remove("armed");
 }
-delBtn.addEventListener("click", async () => {
-  const { sel, gallery } = counts();
-  if (!sel.length) return;
-  if (!deleteArmed && gallery.length) {
-    // two taps: no browser dialog, and nothing is lost to a stray tap
-    deleteArmed = true;
-    delBtn.textContent = "Tap again";
-    delBtn.setAttribute("aria-label", `Tap again to delete ${plural(gallery.length, "photo")} from this phone`);
-    delBtn.classList.add("armed");
-    announce(`Tap Delete again to remove ${plural(gallery.length, "photo")} from this phone.`);
-    deleteTimer = setTimeout(disarmDelete, 4000);
-    return;
-  }
-  for (const [key, it] of sel) {
-    selected.delete(key);
-    if (it.kind === "library") {
-      items.delete(key);
-      document.querySelector(`.tile[data-key="${key}"]`)?.remove();
-      if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl);
-    }
-  }
-  if (gallery.length) await Photos.galleryDelete(gallery.map(([, it]) => it.id));
-  announce(`${plural(sel.length, "photo")} removed.`);
-  await loadGallery();
+const delTap = Gallery.twoTap(delBtn, {
+  announce,
+  when: () => counts().gallery.length > 0,          // only photos stored on the phone need confirming
+  armed: () => {
+    const n = counts().gallery.length;
+    return { text: "Tap again", aria: `Tap again to delete ${plural(n, "photo")} from this phone`,
+             prompt: `Tap Delete again to remove ${plural(n, "photo")} from this phone.` };
+  },
+  reset: labelDelete,
+  async run() {
+    const { sel, gallery } = counts();
+    if (!sel.length) return;
+    for (const [key, it] of sel) { selected.delete(key); if (it.kind === "library") dropLibrary(key); }
+    if (gallery.length) await Photos.galleryDelete(gallery.map(([, it]) => it.id));
+    announce(`${plural(sel.length, "photo")} removed.`);
+    await loadGallery();
+  },
 });
 
 // Save to phone: the share sheet ("Save image") where supported, otherwise downloads.
@@ -277,132 +251,12 @@ saveBtn.addEventListener("click", async () => {
   announce(`${plural(files.length, "photo")} saved to your downloads.`);
 });
 
-// ---- full-size preview ---------------------------------------------------------------
-const viewer = $("viewer"), vImg = $("v-img");
-let vKey = null, vUrl = null, vDeleteArmed = false, vDeleteTimer;
-
-/** Tiles in on-screen order (event camera first, then phone photos). */
-const order = () => [...document.querySelectorAll(".tile")].map((li) => li.dataset.key).filter((k) => items.has(k));
-
-async function openViewer(key) {
-  if (!items.has(key)) return;
-  vKey = key;
-  const it = items.get(key);
-  if (vUrl) URL.revokeObjectURL(vUrl);
-  vUrl = null;
-  vImg.src = it.thumbUrl || "";                      // instant, then swap in the full size
-  vImg.alt = it.label;
-  const keys = order(), i = keys.indexOf(key);
-  $("v-caption").textContent = `${it.label} · ${i + 1} of ${keys.length}`;
-  $("v-prev").disabled = i <= 0;
-  $("v-next").disabled = i >= keys.length - 1;
-  paintViewer();
-  if (!viewer.open) viewer.showModal();
-  if (it.kind === "gallery") {
-    const row = await Photos.galleryGet(it.id);
-    if (row && vKey === key) vImg.src = vUrl = URL.createObjectURL(row.blob);
-  } else if (it.file && it.status !== "unreadable") {
-    vImg.src = vUrl = URL.createObjectURL(it.file);
-  }
-}
-
-function paintViewer() {
-  const it = items.get(vKey);
-  if (!it) return;
-  const on = selected.has(vKey);
-  const sel = $("v-select");
-  const canSelect = it.status !== "unreadable";
-  sel.hidden = !canSelect;
-  sel.setAttribute("aria-pressed", String(on));
-  sel.textContent = on ? "Selected ✓" : it.status === "ready" ? "Select to send" : "Select";
-  $("v-status").textContent = STATUS[it.status] || "";
-  disarmViewerDelete();
-}
-
-function step(dir) {
-  const keys = order(), i = keys.indexOf(vKey) + dir;
-  if (i >= 0 && i < keys.length) openViewer(keys[i]);
-}
-
-function closeViewer() {
-  if (viewer.open) viewer.close();
-}
-viewer.addEventListener("close", () => {
-  if (vUrl) URL.revokeObjectURL(vUrl);
-  vUrl = null;
-  document.querySelector(`.tile[data-key="${vKey}"] .view`)?.focus();
-  if (location.hash === "#latest") history.replaceState(null, "", location.pathname + location.search);
-});
-
-$("v-close").addEventListener("click", closeViewer);
-$("v-prev").addEventListener("click", () => step(-1));
-$("v-next").addEventListener("click", () => step(1));
-viewer.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
-  if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
-});
-// swipe between photos
-let vSwipe = null;
-vImg.addEventListener("pointerdown", (e) => { vSwipe = { x: e.clientX, y: e.clientY }; });
-vImg.addEventListener("pointerup", (e) => {
-  if (!vSwipe) return;
-  const dx = e.clientX - vSwipe.x, dy = e.clientY - vSwipe.y;
-  vSwipe = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
-});
-
-$("v-select").addEventListener("click", () => {
-  selected.has(vKey) ? selected.delete(vKey) : selected.add(vKey);
-  paintTile(vKey);
-  paintViewer();
-  updateBar();
-  announce(selected.has(vKey) ? "Selected" : "Not selected");
-});
-
-function disarmViewerDelete() {
-  vDeleteArmed = false; clearTimeout(vDeleteTimer);
-  const it = items.get(vKey);
-  const d = $("v-delete");
-  d.textContent = it?.kind === "library" ? "Remove" : "Delete";
-  d.setAttribute("aria-label", it?.kind === "library" ? "Remove this photo from the list" : "Delete this photo from your phone");
-  d.classList.remove("armed");
-}
-$("v-delete").addEventListener("click", async () => {
-  const it = items.get(vKey);
-  if (!it) return;
-  if (it.kind === "gallery" && !vDeleteArmed) {
-    vDeleteArmed = true;
-    const d = $("v-delete");
-    d.textContent = "Tap again to delete";
-    d.setAttribute("aria-label", "Tap again to delete this photo from your phone");
-    d.classList.add("armed");
-    announce("Tap again to delete this photo from your phone.");
-    vDeleteTimer = setTimeout(disarmViewerDelete, 4000);
-    return;
-  }
-  const keys = order(), i = keys.indexOf(vKey);
-  const nextKey = keys[i + 1] ?? keys[i - 1] ?? null;
-  const gone = vKey;
-  selected.delete(gone);
-  if (it.kind === "library") {
-    items.delete(gone);
-    document.querySelector(`.tile[data-key="${gone}"]`)?.remove();
-    if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl);
-  } else {
-    await Photos.galleryDelete([it.id]);
-    await loadGallery();
-  }
-  announce(it.kind === "library" ? "Removed from the list." : "Photo deleted.");
-  updateBar();
-  if (nextKey && items.has(nextKey)) openViewer(nextKey); else closeViewer();
-});
-
 // ---- upload progress ------------------------------------------------------------------------
 Photos.on("status", (e) => {
   const { item, state } = e.detail;
   const key = item.galleryId ? `g${item.galleryId}` : item.ref;
   const it = items.get(key);
-  if (it) { it.status = state === "retry" ? "retry" : state; paintTile(key); if (viewer.open && key === vKey) paintViewer(); }
+  if (it) { it.status = state === "retry" ? "retry" : state; g.paint(key); }
   if (state === "expired") {
     announce("This link has expired. Please rescan the QR code at the venue.");
     $("pending").textContent = "This link has expired. Please rescan the QR code at the venue.";
@@ -433,7 +287,7 @@ async function refreshPending() {
   $("app").hidden = false;
   loadGallery().then(() => {
     const first = evGrid.querySelector(".tile");
-    if (location.hash === "#latest" && first) openViewer(first.dataset.key);
+    if (location.hash === "#latest" && first) g.open(first.dataset.key);
   });
   refreshPending();
   Photos.pump();
