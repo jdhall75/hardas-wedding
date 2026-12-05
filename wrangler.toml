@@ -1,6 +1,11 @@
-name = "hardas-wedding"
+# Hostlane: the event-hosting service, developed on the `hostlane` branch.
+# Deploys only to the `hostlane` Worker (its own Workers Builds connection, production
+# branch = hostlane). The wedding Worker (hardas-wedding) builds only `main`; if it ever
+# tried to build this branch, the name below wouldn't match and that build would fail.
+name = "hostlane"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
+routes = [{ pattern = "hostlane.app", custom_domain = true }]
 
 # Static frontend. Only /api/* runs the Worker; everything else is served
 # straight from the edge cache.
@@ -11,19 +16,15 @@ run_worker_first = ["/api/*"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "seating-finder"
-database_id = "05f6e67a-2f77-4445-b7e0-13135fed578e"
+database_name = "hostlane"
+database_id = "81e21659-f193-4968-9572-0ee073bde27b"
 migrations_dir = "migrations"
-
-# Optional: lets the QR URL omit ?e= for a single-wedding deployment.
-# [vars]
-# DEFAULT_EVENT = "deanna-rohan"
 
 # Secret (not a var): set in the dashboard, or  npx wrangler secret put ADMIN_TOKEN
 
 [[r2_buckets]]
 binding = "PHOTOS"
-bucket_name = "hardas-wedding-photos"
+bucket_name = "hostlane-photos"
 
 # Keep Worker logs (incl. phone-side errors sent to /api/log) in the dashboard
 [observability]
