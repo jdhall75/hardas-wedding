@@ -1,4 +1,4 @@
-# Wedding Seating Finder
+# Hardas Wedding — Seating Finder
 
 Guests scan a QR code, type their name and get their table. Runs as one
 Cloudflare Worker (JavaScript) with D1 and static assets.
