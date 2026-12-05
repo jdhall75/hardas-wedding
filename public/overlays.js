@@ -32,14 +32,17 @@ function drawOverlay(ctx, id, w, h) {
 function drawCongrats(ctx, w, h) {
   const base = Math.min(w, h * 0.75);
 
-  // Soft forest-tinted fade at the bottom so the cream lettering reads on any photo
-  const fade = ctx.createLinearGradient(0, h * 0.6, 0, h);
+  // Forest-green fade at the bottom. Dark enough that the cream lettering keeps
+  // WCAG contrast even over a white wedding dress or a bright window (see tests).
+  const top = h * 0.5;
+  const fade = ctx.createLinearGradient(0, top, 0, h);
   fade.addColorStop(0, "rgba(20, 34, 24, 0)");
-  fade.addColorStop(1, "rgba(20, 34, 24, 0.6)");
+  fade.addColorStop(0.42, "rgba(20, 34, 24, 0.66)");
+  fade.addColorStop(1, "rgba(20, 34, 24, 0.8)");
   ctx.fillStyle = fade;
-  ctx.fillRect(0, h * 0.6, w, h * 0.4);
+  ctx.fillRect(0, top, w, h - top);
 
-  const capsSize = base * 0.04;
+  const capsSize = base * 0.045;
   const capsY = h - h * 0.075;
   let size = base * 0.19;
   ctx.font = `${size}px ${SCRIPT_FONT}`;

@@ -29,10 +29,12 @@ html, body {
 .stage {
   position: fixed; inset: 0;
   background: #000;
+  /* preview sits between the top bar and the controls, so nothing covers the photo or its filter */
+  padding: calc(env(safe-area-inset-top) + 64px) 0 calc(env(safe-area-inset-bottom) + 200px);
   transition: padding .25s ease, background-color .25s ease;
 }
 .frame {
-  position: relative; width: 100%; height: 100%; overflow: hidden;
+  position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 14px;
   transition: border-radius .25s ease;
 }
 video {
@@ -46,12 +48,12 @@ video.mirror { transform: scaleX(-1); }
 /* Selfie ring light: the screen itself becomes a white light around the preview */
 body.ringlight .stage {
   background: #fff;
-  padding: calc(var(--ring) + 50px + env(safe-area-inset-top)) var(--ring)
-           calc(var(--ring) + 196px + env(safe-area-inset-bottom));
+  padding: calc(var(--ring) + 54px + env(safe-area-inset-top)) var(--ring)
+           calc(var(--ring) + 200px + env(safe-area-inset-bottom));
 }
 body.ringlight .frame { border-radius: 28px; }
-body.ringlight .top .brand { color: #222; text-shadow: none; }
-body.ringlight .top .icon-btn { background: rgba(0,0,0,.35); }
+body.ringlight .top .brand { color: #1f3324; background: none; }
+body.ringlight .top .icon-btn { background: rgba(0,0,0,.7); }
 
 /* shutter blink / screen flash */
 .blink { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
@@ -66,15 +68,16 @@ body.ringlight .top .icon-btn { background: rgba(0,0,0,.35); }
   display: flex; align-items: center; gap: 10px;
 }
 .brand {
-  flex: 1; margin: 0; text-align: center;
-  font-family: "Pinyon Script", cursive; font-size: 26px; line-height: 1;
-  color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.5);
+  flex: 0 1 auto; margin: 0 auto; text-align: center;
+  font-family: "Pinyon Script", cursive; font-size: 28px; line-height: 1.2;
+  color: #fff; padding: 4px 16px 6px; border-radius: 22px;
+  background: rgba(0,0,0,.6);              /* readable over a bright scene (>= 4.5:1) */
 }
-.brand span { font-family: "Cormorant Garamond", serif; font-size: 18px; }
+.brand span { font-family: "Cormorant Garamond", serif; font-size: 20px; }
 
 .icon-btn {
   width: 44px; height: 44px; border-radius: 50%; border: 0; padding: 10px;
-  background: rgba(0,0,0,.35); color: #fff; position: relative; cursor: pointer;
+  background: rgba(0,0,0,.6); color: #fff; position: relative; cursor: pointer;
   display: grid; place-items: center;
 }
 .icon-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -116,37 +119,36 @@ body.ringlight .shutter-inner { background: #222; }
 }
 .thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; display: block; }
 .badge {
-  position: absolute; top: -8px; right: -8px; min-width: 22px; height: 22px; padding: 0 6px;
-  border-radius: 11px; background: #ffd54a; color: #000; font-size: 12px; font-weight: 700;
+  position: absolute; top: -10px; right: -10px; min-width: 26px; height: 26px; padding: 0 7px;
+  border-radius: 13px; background: #ffd54a; color: #000; font-size: 15px; font-weight: 700;
   display: grid; place-items: center;
 }
-.badge.done { background: #4caf50; color: #fff; }
-.round { justify-self: end; width: 52px; height: 52px; background: rgba(255,255,255,.18); }
+.badge.done { background: #1b5e20; color: #fff; }
+.round { justify-self: end; width: 52px; height: 52px; background: rgba(0,0,0,.6); }
 body.ringlight .thumb { border-color: #222; }
-body.ringlight .round { background: rgba(0,0,0,.35); }
+body.ringlight .round { background: rgba(0,0,0,.7); }
 
 /* ---- filter chips ------------------------------------------------------ */
 .filters {
   position: fixed; left: 0; right: 0; z-index: 2;
-  bottom: calc(env(safe-area-inset-bottom) + 136px);
+  bottom: calc(env(safe-area-inset-bottom) + 134px);
   display: flex; gap: 8px; justify-content: safe center; overflow-x: auto;
   padding: 0 16px; scrollbar-width: none;
 }
 .filters::-webkit-scrollbar { display: none; }
 .chip {
-  flex: none; border: 0; border-radius: 17px; padding: 6px 14px; cursor: pointer;
-  font-family: "Cormorant Garamond", Georgia, serif; font-size: 16px; letter-spacing: .02em;
-  background: rgba(0,0,0,.4); color: #fff;
+  flex: none; border: 0; border-radius: 22px; min-height: 44px; padding: 8px 18px; cursor: pointer;
+  font-family: "Cormorant Garamond", Georgia, serif; font-size: 18px; font-weight: 600; letter-spacing: .02em;
+  background: rgba(0,0,0,.7); color: #fff;      /* >= 4.5:1 even over a white scene */
 }
 .chip[aria-checked="true"] { background: var(--cream); color: var(--forest); }
-body.ringlight .chip:not([aria-checked="true"]) { background: rgba(0,0,0,.55); }
 
 /* ---- toast + sheet ------------------------------------------------------- */
 .toast {
-  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 182px); z-index: 3;
+  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 190px); z-index: 3;
   transform: translateX(-50%); margin: 0; max-width: 86vw;
-  padding: 9px 14px; border-radius: 18px; background: rgba(0,0,0,.72); color: #fff;
-  font-size: 14px; text-align: center;
+  padding: 10px 16px; border-radius: 20px; background: rgba(0,0,0,.8); color: #fff;
+  font-size: 17px; text-align: center;
 }
 
 .sheet {
@@ -160,8 +162,8 @@ body.ringlight .chip:not([aria-checked="true"]) { background: rgba(0,0,0,.55); }
   outline: 1px solid #d8cfbb; outline-offset: -8px;
 }
 .sheet-card p { margin: 0; }
-.script { font-family: "Pinyon Script", cursive; font-size: 46px; line-height: 1.1; color: #1f3324; }
-.sheet-card label { font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--forest); margin-top: 6px; }
+.script { font-family: "Pinyon Script", cursive; font-size: 46px; line-height: 1.1; color: #1f3324; font-weight: 400; margin: 0; }
+.sheet-card label { font-size: 16px; letter-spacing: .12em; text-transform: uppercase; color: var(--forest); margin-top: 6px; }
 .sheet-card input {
   font: inherit; font-size: 18px; padding: 10px 12px; text-align: center;
   border: 1px solid #d8cfbb; border-radius: 2px; background: #fff; color: #1f3324;
@@ -170,4 +172,19 @@ body.ringlight .chip:not([aria-checked="true"]) { background: rgba(0,0,0,.55); }
   font: inherit; font-size: 19px; padding: 12px; border: 0; border-radius: 2px;
   background: var(--forest); color: var(--cream); cursor: pointer;
 }
-.hint { font-size: 15px; font-style: italic; color: #5d7a55; }
+.hint { font-size: 17px; font-style: italic; color: #2f4a34; }
+.sheet-card input::placeholder { color: #5f6b60; }
+
+body.sheet-open .filters, body.sheet-open .controls, body.sheet-open .top { visibility: hidden; }
+
+/* ---- accessibility ------------------------------------------------------- */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+:focus-visible { outline: 3px solid #ffd54a; outline-offset: 3px; }
+.sheet-card :focus-visible { outline-color: #1f3324; }
+@media (prefers-reduced-motion: reduce) {
+  .stage, .frame, .shutter-inner { transition: none; }
+  .blink.go { animation: none; }
+}

@@ -18,7 +18,7 @@ const JPEG_QUALITY = 0.9;
 const $ = (id) => document.getElementById(id);
 const video = $("viewfinder"), blinkEl = $("blink"), frameEl = $("frame"), overlayEl = $("overlay");
 const shutter = $("shutter"), flipBtn = $("flip"), flashBtn = $("flash"), ringBtn = $("ring");
-const thumbImg = $("thumb-img"), badge = $("queue"), toastEl = $("toast");
+const thumbImg = $("thumb-img"), badge = $("queue"), toastEl = $("toast"), srEl = $("sr");
 const sheet = $("sheet"), sheetText = $("sheet-text"), startBtn = $("start"), nameInput = $("uploader");
 
 let stream = null, track = null, imageCapture = null, photoCaps = null, trackCaps = {};
@@ -62,7 +62,13 @@ $("install").addEventListener("click", async () => {
 
 // ---- toast --------------------------------------------------------------------
 let toastTimer;
+/** Tell screen-reader users (re-set so repeats are announced too). */
+function announce(msg) {
+  srEl.textContent = "";
+  setTimeout(() => (srEl.textContent = msg), 50);
+}
 function toast(msg, ms = 2200) {
+  announce(msg);
   toastEl.textContent = msg;
   toastEl.hidden = false;
   clearTimeout(toastTimer);
@@ -294,6 +300,7 @@ async function takePhoto() {
       : facing === "user" && ringOn ? await captureWithScreenLight()
       : { frame: await snapFrame() };
     if (!plain || !track) shutterFeedback();
+    announce("Photo taken");
   } catch (err) {
     console.warn(err);
     toast("Couldn't take that one. Try again.");
@@ -350,7 +357,9 @@ async function refreshBadge() {
   badge.hidden = n === 0 && uploadedCount === 0;
   badge.classList.toggle("done", n === 0);
   badge.textContent = n === 0 ? "✓" : String(n);
-  badge.setAttribute("aria-label", n === 0 ? "All photos uploaded" : `${n} waiting to upload`);
+  $("thumb").setAttribute("aria-label", n
+    ? `${n} photo${n === 1 ? "" : "s"} waiting to upload`
+    : `${uploadedCount} photo${uploadedCount === 1 ? "" : "s"} shared with Deanna and Rohan`);
 }
 
 let pumping = false, retryDelay = 2000, tokenRejected = false;
@@ -413,11 +422,26 @@ for (const f of FILTERS) {
   b.addEventListener("click", () => setFilter(f.id));
   filtersEl.append(b);
 }
+// Radio-group keyboard: arrow keys move between filters (one Tab stop for the group)
+filtersEl.addEventListener("keydown", (e) => {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const i = FILTERS.findIndex((f) => f.id === filter);
+  const next = FILTERS[(i + step + FILTERS.length) % FILTERS.length].id;
+  setFilter(next);
+  filtersEl.querySelector(`[data-id="${next}"]`).focus();
+});
 
 function setFilter(id) {
   filter = id;
   safeSet("camera.filter", id);
-  for (const b of filtersEl.children) b.setAttribute("aria-checked", String(b.dataset.id === id));
+  for (const b of filtersEl.children) {
+    b.setAttribute("aria-checked", String(b.dataset.id === id));
+    b.tabIndex = b.dataset.id === id ? 0 : -1;
+  }
+  const label = FILTERS.find((f) => f.id === id)?.label;
+  frameEl.setAttribute("aria-label", `Camera viewfinder, ${id === "none" ? "no filter" : `${label} filter`}. Swipe left or right to change the filter.`);
   filtersEl.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
   drawPreview();
 }
@@ -449,7 +473,7 @@ frameEl.addEventListener("pointerup", (e) => {
   const i = FILTERS.findIndex((f) => f.id === filter);
   const next = FILTERS[(i + (dx < 0 ? 1 : -1) + FILTERS.length) % FILTERS.length];
   setFilter(next.id);
-  toast(next.label, 900);
+  toast(`${next.label}${next.id === "none" ? "" : " filter"}`, 900);
 });
 setFilter(filter);
 
@@ -501,13 +525,21 @@ function showError(err) {
   nameInput.parentElement && (nameInput.hidden = true);
   document.querySelector('label[for="uploader"]').hidden = true;
   startBtn.textContent = "Try again";
+  showSheet();
+}
+
+function showSheet() {
   sheet.hidden = false;
+  document.body.classList.add("sheet-open");     // camera controls are unusable behind the dialog
+  // Move focus into the dialog so screen readers read it and keyboards land on it
+  requestAnimationFrame(() => (startBtn.hidden ? sheet.querySelector(".sheet-card") : startBtn).focus());
 }
 
 async function begin() {
   safeSet("camera.uploader", nameInput.value.trim());
   safeSet("camera.started", "1");
   sheet.hidden = true;
+  document.body.classList.remove("sheet-open");
   if (!isStandalone && document.documentElement.requestFullscreen && !isIOS) {
     document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
   }
@@ -527,13 +559,13 @@ startBtn.addEventListener("click", begin);
     nameInput.hidden = true;
     document.querySelector('label[for="uploader"]').hidden = true;
     startBtn.hidden = true;
-    sheet.hidden = false;
+    showSheet();
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia) {
     sheetText.textContent = "This browser can't open the camera. Try Safari on iPhone or Chrome on Android.";
     startBtn.hidden = true;
-    sheet.hidden = false;
+    showSheet();
     return;
   }
   nameInput.value = safeGet("camera.uploader") || "";
@@ -542,6 +574,6 @@ startBtn.addEventListener("click", begin);
     // Installed app on a repeat launch: straight into the viewfinder
     begin();
   } else {
-    sheet.hidden = false;
+    showSheet();
   }
 })();
