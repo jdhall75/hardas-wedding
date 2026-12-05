@@ -215,7 +215,12 @@ These stop guests from leaving the browser.
 
 ## Phone-side errors
 
-If a phone can't save or encode a photo, the camera retries a simpler way (on the main
-thread, then at a smaller size) and reports what went wrong to `POST /api/log`. Those
-reports show in the Worker's logs: Cloudflare dashboard › Workers › hardas-wedding › Logs,
-or live with `npx wrangler tail`. Look for `clientError`.
+When a guest's phone hits a problem (for example a photo that couldn't be saved), it reports
+it to `POST /api/log`. The report needs the guest token, is capped at 2 KB, and each event
+accepts at most 30 reports a minute; the newest 500 are kept. Read them with:
+
+```bash
+curl -H "Authorization: Bearer $ADMIN_TOKEN" "https://hardas.whereamisitting.app/api/admin/errors?e=deanna-rohan"
+```
+
+They also appear as `clientError` in Workers Logs (or `npx wrangler tail`).

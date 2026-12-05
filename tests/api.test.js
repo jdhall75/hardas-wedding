@@ -376,6 +376,26 @@ test("guest gallery closes 30 days after the last function", async () => {
   assert.equal((await req(`/api/admin/photos?e=${E}`, { headers: AUTH })).status, 200);   // the couple keep access
 });
 
+test("phone error reports: guest token, size and rate limits; only admin can read them", async () => {
+  const E = "errs";
+  await load(SAMPLE, E);
+  const tok = await tokenFor(E);
+  const log = (body, token = tok) => req(`/api/log?e=${E}`, { method: "POST", body, headers: { "x-guest-token": token, "content-type": "text/plain" } });
+  assert.equal((await log("store: UnknownError", "x".repeat(20))).status, 403);
+  assert.equal((await req(`/api/log?e=${E}`, { method: "POST", body: "no token" })).status, 403);
+  assert.equal((await log("x".repeat(5000))).status, 413);
+  assert.equal((await log("store: UnknownError\u0000 Error preparing Blob")).status, 204);
+
+  assert.equal((await req(`/api/admin/errors?e=${E}`)).status, 401);
+  const [first] = (await (await req(`/api/admin/errors?e=${E}`, { headers: AUTH })).json()).errors;
+  assert.equal(first.message, "store: UnknownError  Error preparing Blob");
+
+  const codes = [];
+  for (let i = 0; i < 31; i++) codes.push((await log(`err ${i}`)).status);
+  assert.equal(codes.filter((c) => c === 429).length, 2);          // 30 a minute, including the first
+  assert.equal((await (await req(`/api/admin/errors?e=${E}`, { headers: AUTH })).json()).errors.length, 30);
+});
+
 test("uploader name is sanitized", async () => {
   await load(SAMPLE, "names");
   await upload(JPEG, { event: "names", headers: { "x-uploader": "Aunt <b>Meera</b>" } });

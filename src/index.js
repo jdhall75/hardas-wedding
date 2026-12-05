@@ -12,7 +12,7 @@
  *                                              headers: x-taken-at, x-uploader, x-camera, x-private
  *   GET  /api/gallery?e=&f=&cursor=&since=  -> guest gallery, newest first (no names or times)
  *   GET  /api/img?e=&id=&size=t|f&token=    -> one gallery image (thumbnail or full size)
- *   POST /api/log?e=                        -> phone-side error report (to the Worker logs)
+ *   POST /api/log?e=                        -> phone-side error report (2 KB max, 30 a minute per event)
  *
  *   GET  /api/manifest?e=&token=            -> PWA manifest for the event camera (no token check)
  *
@@ -22,6 +22,7 @@
  *                                              (f=0, the main list, is used by seated functions without their own)
  *   GET  /api/admin/stats?e=&f=             -> counts + current guest_url
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
+ *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
  *   GET  /api/admin/functions?e=            -> schedule (+ guest counts)
  *   POST /api/admin/functions?e=            -> add {name, startsAt, seating}
  *   PUT  /api/admin/function?e=&id=         -> edit
@@ -407,6 +408,44 @@ async function readKeys(request, event) {
 }
 
 // --------------------------------------------------------------------------- //
+// Phone-side error reports (guest token required; see the router)
+// --------------------------------------------------------------------------- //
+
+const LOG_MAX_BYTES = 2000, LOG_PER_MINUTE = 30, LOG_KEEP = 500;
+
+async function clientLog(request, db, event) {
+  // Size: refuse big bodies before reading them, and never read past the limit
+  if (Number(request.headers.get("content-length") || 0) > LOG_MAX_BYTES) return json({ error: "too large" }, 413);
+  const reader = request.body?.getReader();
+  const chunks = [];
+  let size = 0;
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > LOG_MAX_BYTES) { reader.cancel().catch(() => {}); return json({ error: "too large" }, 413); }
+    chunks.push(value);
+  }
+  const text = new TextDecoder().decode(await new Blob(chunks).arrayBuffer())
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim();
+  if (!text) return new Response(null, { status: 204 });
+
+  // Rate: a looping phone (or anyone with the QR link) can't flood the table or the logs
+  const now = Date.now();
+  const recent = await db.prepare("SELECT COUNT(*) AS n FROM client_errors WHERE event = ?1 AND at > ?2")
+    .bind(event, now - 60e3).first().catch(() => null);
+  if ((recent?.n ?? 0) >= LOG_PER_MINUTE) return json({ error: "slow down" }, 429);
+
+  const ua = (request.headers.get("user-agent") || "").slice(0, 300);
+  console.warn(JSON.stringify({ clientError: text, event, ua }));
+  await db.batch([
+    db.prepare("INSERT INTO client_errors (event, at, message, ua) VALUES (?1, ?2, ?3, ?4)").bind(event, now, text, ua),
+    db.prepare(`DELETE FROM client_errors WHERE event = ?1 AND id NOT IN (SELECT id FROM client_errors WHERE event = ?1 ORDER BY id DESC LIMIT ${LOG_KEEP})`).bind(event),
+  ]).catch((err) => console.error("client_errors insert", err));
+  return new Response(null, { status: 204 });
+}
+
+// --------------------------------------------------------------------------- //
 // Router
 // --------------------------------------------------------------------------- //
 
@@ -451,17 +490,8 @@ export default {
             return json({ names: await names(db, event, url.searchParams.get("q") ?? "") });
           case "POST /api/photos":
             return uploadPhoto(request, env, event);
-          case "POST /api/log": {
-            // Phone-side errors (e.g. a photo that couldn't be saved), visible in the Worker's logs
-            const text = (await request.text()).slice(0, 2000);
-            const ua = (request.headers.get("user-agent") || "").slice(0, 300);
-            console.warn(JSON.stringify({ clientError: text, event, ua }));
-            await db.batch([
-              db.prepare("INSERT INTO client_errors (event, at, message, ua) VALUES (?1, ?2, ?3, ?4)").bind(event, Date.now(), text, ua),
-              db.prepare("DELETE FROM client_errors WHERE event = ?1 AND id NOT IN (SELECT id FROM client_errors WHERE event = ?1 ORDER BY id DESC LIMIT 500)").bind(event),
-            ]).catch((err) => console.error("client_errors insert", err));
-            return new Response(null, { status: 204 });
-          }
+          case "POST /api/log":
+            return clientLog(request, db, event);
           case "GET /api/gallery":
             return guestGallery(db, event, url);
           case "GET /api/img":
@@ -506,6 +536,10 @@ export default {
             const hidden = body.hidden ? 1 : 0;
             await db.batch(keys.map((k) => db.prepare("UPDATE photos SET hidden = ?3 WHERE event = ?1 AND key = ?2").bind(event, k, hidden)));
             return json({ ok: true, hidden: !!hidden, count: keys.length });
+          }
+          case "GET /api/admin/errors": {
+            const { results } = await db.prepare("SELECT at, message, ua FROM client_errors WHERE event = ?1 ORDER BY id DESC LIMIT 100").bind(event).all();
+            return json({ errors: results.map((r) => ({ ...r, at: new Date(r.at).toISOString() })) });
           }
           case "POST /api/admin/rotate-token": {
             const token = await rotateToken(db, event);
