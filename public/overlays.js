@@ -22,7 +22,7 @@ const overlayFontsReady = (document.fonts
       document.fonts.load(`100px ${SCRIPT_FONT}`),
       document.fonts.load(`100px ${SERIF_FONT}`),
     ])
-  : Promise.resolve()).catch(() => {});
+  : Promise.resolve()).catch(() => {}).then(() => toastReady);
 
 /** Paint filter `id` onto a w×h canvas context (cleared first). */
 function drawOverlay(ctx, id, w, h) {
@@ -161,113 +161,63 @@ function sparkle(ctx, x, y, r) {
   ctx.shadowBlur = 0;
 }
 
-// ---- champagne toast: two flutes clinking, "Mr. / Mrs. Hardas" etched on them ----
-// Cream line art like the rings; lower right in portrait, lower left in landscape.
+// ---- champagne toast: a photo of two flutes clinking, names etched on the bowls ----
+// Art: public/art/toast-glasses.webp (cut out from a magenta backdrop with tools/key-magenta.py).
+// TOAST_ART positions are in the image's own pixels, so swapping the art only means
+// updating these numbers. Lower right in portrait, lower left in landscape.
+const TOAST_ART = {
+  src: "/art/toast-glasses.webp", width: 839, height: 1080,
+  glasses: [                                   // centre of the etching on each bowl, and the glass's lean
+    { title: "Mr.", x: 270, y: 405, angle: 0.15, width: 158 },
+    { title: "Mrs.", x: 548, y: 405, angle: -0.17, width: 158 },
+  ],
+};
+const toastImg = new Image();
+toastImg.decoding = "async";
+toastImg.src = TOAST_ART.src;
+const toastReady = toastImg.decode().catch(() => {});
+
 function drawToast(ctx, w, h) {
+  if (!toastImg.complete || !toastImg.naturalWidth) return;
   const base = Math.min(w, h);
-  const H = base * 0.54;                   // glass height, foot to rim
-  const tilt = 0.17;                       // radians each glass leans in
-  const rimR = H * 0.15;
-  const margin = base * 0.05;
-  const span = 2 * H * Math.sin(tilt) + rimR * 1.85;   // foot-to-foot distance so the rims touch
-  const footY = h - margin - H * 0.03;
-  const left = w > h ? margin + H * 0.16 : w - margin - H * 0.16 - span;
-  const feet = [left, left + span];
-  const at = (fx, a, x, y) => [fx + x * Math.cos(a) - y * Math.sin(a), footY + x * Math.sin(a) + y * Math.cos(a)];
+  const s = Math.min(base * 0.72, h * 0.52) / TOAST_ART.height;   // scale: image px -> canvas px
+  const dw = TOAST_ART.width * s, dh = TOAST_ART.height * s;
+  const margin = base * 0.03;
+  const x = w > h ? margin : w - margin - dw, y = h - margin - dh;
 
   ctx.save();
-  flute(ctx, feet[0], footY, H, tilt, "Mr.", base, 1);
-  flute(ctx, feet[1], footY, H, -tilt, "Mrs.", base, 2);
-  // the clink: a starburst where the rims meet, plus a few flecks of spray
-  const [ax, ay] = at(feet[0], tilt, rimR, -H), [bx, by] = at(feet[1], -tilt, -rimR, -H);
-  const cx = (ax + bx) / 2, cy = (ay + by) / 2 - H * 0.02;
-  ctx.strokeStyle = "rgba(255, 248, 220, 0.95)";
-  ctx.lineCap = "round";
-  ctx.shadowColor = "rgba(0, 0, 0, 0.5)"; ctx.shadowBlur = base * 0.008;
-  for (let i = 0; i < 7; i++) {
-    const a = -Math.PI / 2 + (i - 3) * 0.34, r0 = H * 0.05, r1 = H * (i % 2 ? 0.1 : 0.14);
-    ctx.lineWidth = Math.max(1, H * (i % 2 ? 0.006 : 0.009));
-    ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.stroke();
-  }
-  sparkle(ctx, cx, cy, H * 0.05);
+  ctx.shadowColor = "rgba(0, 0, 0, 0.35)";      // lifts the glass off busy or bright backgrounds
+  ctx.shadowBlur = base * 0.012;
+  ctx.drawImage(toastImg, x, y, dw, dh);
   ctx.restore();
+
+  for (const g of TOAST_ART.glasses) etchGlass(ctx, x + g.x * s, y + g.y * s, g.angle, g.width * s, g.title);
 }
 
-/** One flute, drawn about its foot at (fx, fy), leaning by angle a. */
-function flute(ctx, fx, fy, H, a, title, base, seed) {
-  const r = H * 0.15, bowlBottom = -H * 0.4, liquid = -H * 0.88;   // tall, narrow flute
-  const bowl = new Path2D();
-  bowl.moveTo(-r, -H);
-  bowl.bezierCurveTo(-r * 1.06, -H * 0.7, -r * 0.8, -H * 0.47, -H * 0.02, bowlBottom);
-  bowl.lineTo(H * 0.02, bowlBottom);
-  bowl.bezierCurveTo(r * 0.8, -H * 0.47, r * 1.06, -H * 0.7, r, -H);
-  bowl.closePath();
-
+/** "Mr. / Hardas / date", centred at (cx, cy), leaning with the glass, width-limited to the bowl. */
+function etchGlass(ctx, cx, cy, angle, maxW, title) {
   ctx.save();
-  ctx.translate(fx, fy);
-  ctx.rotate(a);
-  const line = Math.max(1, H * 0.011);
-  const halo = (blur, alpha) => { ctx.shadowColor = `rgba(0, 0, 0, ${alpha})`; ctx.shadowBlur = blur; };
-
-  // champagne, clipped to the bowl, with bubbles
-  ctx.save();
-  ctx.clip(bowl);
-  // the surface stays level while the glass leans: draw it in screen orientation,
-  // pivoting on the middle of the bowl at the liquid line
-  ctx.save();
-  ctx.translate(0, liquid);
-  ctx.rotate(-a);
-  const gold = ctx.createLinearGradient(0, 0, 0, H * 0.5);
-  gold.addColorStop(0, "rgba(214, 168, 72, 0.92)");
-  gold.addColorStop(1, "rgba(150, 102, 30, 0.94)");
-  ctx.fillStyle = gold;
-  ctx.fillRect(-H, 0, H * 2, H);
-  ctx.fillStyle = "rgba(255, 250, 230, 0.9)";                  // foam line
-  ctx.fillRect(-H, -H * 0.006, H * 2, H * 0.012);
-  ctx.restore();
-  ctx.fillStyle = "rgba(255, 252, 236, 0.85)";
-  let s = seed * 9301;
-  const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
-  for (let i = 0; i < 16; i++) {
-    const y = -H * 0.56 + (bowlBottom + H * 0.58) * rnd();      // below the lettering
-    ctx.beginPath(); ctx.arc((rnd() - 0.5) * r * 1.4, y, H * (0.003 + rnd() * 0.005), 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.restore();
-
-  // glass: bowl, rim, stem, foot (cream line art with a dark halo for contrast)
-  ctx.strokeStyle = "rgba(255, 252, 240, 0.95)";
-  ctx.fillStyle = "rgba(255, 252, 240, 0.95)";
-  ctx.lineWidth = line;
-  halo(base * 0.01, 0.55);
-  ctx.stroke(bowl);
-  ctx.beginPath(); ctx.ellipse(0, -H, r, H * 0.022, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillRect(-H * 0.011, bowlBottom, H * 0.022, -bowlBottom - H * 0.03);
-  ctx.beginPath(); ctx.ellipse(0, -H * 0.02, H * 0.15, H * 0.026, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = "rgba(255, 252, 240, 0.25)"; ctx.fill();
-  // a highlight down the left side of the bowl
-  halo(0, 0);
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
-  ctx.lineWidth = Math.max(1, H * 0.008);
-  ctx.beginPath(); ctx.moveTo(-r * 0.72, -H * 0.95);
-  ctx.quadraticCurveTo(-r * 0.82, -H * 0.7, -r * 0.5, -H * 0.5); ctx.stroke();
-
-  // etched names and date
-  ctx.fillStyle = CREAM;
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
-  const fit = (text, font, size, maxW) => {
+  const fit = (text, font, size) => {
     ctx.font = `${size}px ${font}`;
     const m = ctx.measureText(text).width;
-    if (m > maxW) { size *= maxW / m; ctx.font = `${size}px ${font}`; }
-    return size;
+    if (m > maxW) ctx.font = `${size * maxW / m}px ${font}`;
   };
-  const etch = (draw) => { halo(H * 0.02, 0.6); draw(); halo(H * 0.005, 0.9); draw(); };
-  fit(title, SCRIPT_FONT, H * 0.1, r * 1.3);
-  etch(() => ctx.fillText(title, 0, -H * 0.8));
-  fit(WEDDING.surname, SCRIPT_FONT, H * 0.11, r * 1.85);
-  etch(() => ctx.fillText(WEDDING.surname, 0, -H * 0.69));
-  fit(WEDDING.date, SERIF_FONT, H * 0.045, r * 1.3);
-  etch(() => ctx.fillText(WEDDING.date, 0, -H * 0.6));
+  const u = maxW;                               // everything scales with the bowl
+  // etched white lettering; a thin dark edge keeps it readable on pale champagne
+  const etch = (text, y) => {
+    ctx.fillStyle = "#fffdf6";
+    ctx.shadowColor = "rgba(70, 45, 10, 0.55)"; ctx.shadowBlur = u * 0.035; ctx.fillText(text, 0, y);
+    ctx.shadowColor = "rgba(50, 30, 5, 0.85)"; ctx.shadowBlur = u * 0.012; ctx.fillText(text, 0, y);
+  };
+  fit(title, SCRIPT_FONT, u * 0.38);
+  etch(title, -u * 0.32);
+  fit(WEDDING.surname, SCRIPT_FONT, u * 0.46);
+  etch(WEDDING.surname, u * 0.08);
+  ctx.font = `600 ${u * 0.13}px ${SERIF_FONT}`;
+  etch(WEDDING.date, u * 0.32);
   ctx.restore();
 }

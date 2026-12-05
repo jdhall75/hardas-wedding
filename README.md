@@ -136,3 +136,17 @@ rclone copy r2:hardas-wedding-photos/deanna-rohan/p ./wedding-photos --progress
 **Cost:** R2 storage is $0.015 per GB a month after the free 10 GB, and
 downloads are free. 150 guests taking 30 photos each is roughly 15 GB, about
 $0.08 a month.
+
+### Filter artwork
+
+The Champagne filter uses `public/art/toast-glasses.webp`, cut out of an AI-generated
+image on a flat magenta backdrop:
+
+```bash
+python3 tools/key-magenta.py source.jpg public/art/toast-glasses.webp
+```
+
+The script removes the backdrop while keeping clear glass see-through, then crops to the
+artwork. The names and date are drawn on top by `overlays.js` (`TOAST_ART` holds the bowl
+positions in the image's pixels; `WEDDING` holds the surname and date). To swap the art,
+run the script on the new image, then update the size and positions in `TOAST_ART`.
