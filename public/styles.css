@@ -209,6 +209,23 @@ body.kiosk .photo-links, body.kiosk a { display: none !important; }
 @media (orientation: landscape) and (max-height: 500px) {
   .bloom-tl { height: 92vh; transform: translate(-30%, -30%); }
   .bloom-br { height: 96vh; transform: translate(24%, 26%); }
+
+  /* the heading reads across in one line, so the name box sits high enough to stay
+     clear of the on-screen keyboard */
+  main:has(.panel) { width: min(100%, 46rem); padding-top: .5rem; padding-bottom: 2rem; }
+  .panel-intro { padding: .7rem 1.5rem .9rem; }
+  .panel-intro .fn-now { font-size: 1.2rem; margin-bottom: .3rem; }
+  .panel-intro .combo label { margin-bottom: .35rem; }
+  .panel-intro input { padding-top: .55rem; padding-bottom: .55rem; }
+  .panel-intro header {
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline;
+    column-gap: .45rem; margin-bottom: .5rem;
+  }
+  .panel-intro h1 { flex-direction: row; align-items: baseline; gap: .55rem; }
+  .panel-intro .welcome { font-size: 2.1rem; margin-bottom: 0 !important; }
+  .panel-intro .name { font-size: 1.95rem; }
+  .panel-intro header .caps { font-size: .8rem; letter-spacing: .18em; }
+  .panel-intro .and { margin: 0; }
 }
 
 body:has(.bloom) { background: var(--cream); }
