@@ -77,10 +77,10 @@ who scanned the QR code can look anyone up.
 - **Last-minute changes**: re-upload the CSV. API responses are `no-store`, so
   guests see the change right away.
 
-## Event camera (`/camera.html`)
+## Event camera (`/camera`)
 
 Guests open it from the seat-finder page ("Share your photos…"), or straight from
-`/camera.html?e=<event>&token=<token>` (the same guest token as the QR). It's an
+`/camera?e=<event>&token=<token>` (the same guest token as the QR). It's an
 installable PWA: Android shows an install button, and on iPhone the guest uses
 Share › Add to Home Screen. The installed app opens full screen and straight
 into the viewfinder.

@@ -248,7 +248,7 @@ function lockOut() {
 if (!TOKEN) lockOut();
 else {
   const cam = $("camera-link");
-  cam.href = `/camera.html?e=${enc(EVENT)}&token=${enc(TOKEN)}`;
+  cam.href = `/camera?e=${enc(EVENT)}&token=${enc(TOKEN)}`;
   cam.hidden = false;
   try { localStorage.setItem("seating.lastEvent", EVENT); } catch {}
 }

@@ -1,42 +1,86 @@
 // Service worker: makes the camera installable and keeps the app shell available
 // on weak venue signal. API calls always go to the network (never cached).
-const VERSION = "v3";
+//
+// Cloudflare serves /x.html as a redirect to /x. A browser refuses to load a
+// page from a cached *redirected* response, so this worker caches only the
+// clean URLs and never hands a redirect back to a navigation.
+const VERSION = "v4";
 const SHELL = `shell-${VERSION}`;
 const ASSETS = [
-  "/camera.html", "/camera.css", "/camera.js", "/encoder.js",
-  "/", "/index.html", "/styles.css", "/app.js",
+  "/camera", "/camera.css", "/camera.js", "/encoder.js",
+  "/", "/styles.css", "/app.js",
   "/fonts/pinyon-script-latin-400-normal.woff2",
   "/fonts/cormorant-garamond-latin-400-normal.woff2",
   "/icons/icon-192.png", "/icons/icon-512.png",
 ];
 
+/** Copy a response so it no longer carries the redirected flag. */
+async function clean(res) {
+  if (!res || !res.redirected) return res;
+  return new Response(await res.blob(), { status: res.status, statusText: res.statusText, headers: res.headers });
+}
+
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const cache = await caches.open(SHELL);
+    await Promise.all(ASSETS.map(async (path) => {
+      try {
+        const res = await fetch(path, { cache: "no-cache" });
+        if (res.ok) await cache.put(path, await clean(res));
+      } catch {}
+    }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
-  );
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k !== SHELL) await caches.delete(k);
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener("fetch", (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
+/** /camera.html -> /camera, /index.html -> / (matches what Cloudflare serves). */
+function canonical(pathname) {
+  if (pathname === "/index.html") return "/";
+  return pathname.endsWith(".html") ? pathname.slice(0, -5) : pathname;
+}
 
-  // Stale-while-revalidate: instant from cache, refreshed in the background.
-  // Pages are matched without their query (?e=&token=) so one cached copy serves every link.
+self.addEventListener("fetch", (e) => {
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
+
+  // Pages: network first (always the latest deploy); cache only when offline.
+  // Redirects pass straight through to the browser, never via the cache.
+  if (req.mode === "navigate") {
+    e.respondWith((async () => {
+      try {
+        const res = await fetch(req);
+        if (res.ok && !res.redirected) {
+          (await caches.open(SHELL)).put(canonical(url.pathname), res.clone());
+        }
+        return res;
+      } catch {
+        const cached = await (await caches.open(SHELL)).match(canonical(url.pathname));
+        return (await clean(cached)) || new Response("You're offline. Reconnect and try again.", {
+          status: 503, headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      }
+    })());
+    return;
+  }
+
+  // Static files: instant from cache, refreshed in the background.
   e.respondWith((async () => {
     const cache = await caches.open(SHELL);
-    const cached = await cache.match(e.request, { ignoreSearch: true });
-    const network = fetch(e.request)
-      .then((res) => {
-        if (res.ok && res.type === "basic") cache.put(url.pathname, res.clone());
+    const cached = await cache.match(url.pathname);
+    const network = fetch(req)
+      .then(async (res) => {
+        if (res.ok && res.type === "basic") await cache.put(url.pathname, await clean(res.clone()));
         return res;
       })
       .catch(() => null);
-    return cached || (await network) || new Response("Offline", { status: 503 });
+    return (await clean(cached)) || (await network) || new Response("", { status: 504 });
   })());
 });

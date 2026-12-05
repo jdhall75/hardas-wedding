@@ -202,8 +202,8 @@ test("uploader name is sanitized", async () => {
 
 test("manifest carries event + token in start_url", async () => {
   const m = await (await req("/api/manifest?e=test&token=abcdefghij0123456789")).json();
-  assert.equal(m.start_url, "/camera.html?e=test&token=abcdefghij0123456789");
+  assert.equal(m.start_url, "/camera?e=test&token=abcdefghij0123456789");
   assert.equal(m.display, "fullscreen");
   const bad = await (await req("/api/manifest?e=test&token=<script>")).json();
-  assert.equal(bad.start_url, "/camera.html?e=test");
+  assert.equal(bad.start_url, "/camera?e=test");
 });
