@@ -104,6 +104,7 @@ const Schedule = (() => {
     $("fn-start").value = f ? EventTime.toInput(f.startsAt, tz) : "";
     $("fn-end").value = f?.endsAt ? EventTime.toInput(f.endsAt, tz) : "";
     $("fn-seating").checked = !!f?.seating;
+    syncEnd();
     if (f) { form.scrollIntoView({ block: "center" }); $("fn-name").focus(); }
   }
 
@@ -112,11 +113,7 @@ const Schedule = (() => {
     const startsAt = EventTime.fromInput($("fn-start").value, tz);
     if (!Number.isFinite(startsAt)) return $("fn-start").reportValidity();
     const endsAt = $("fn-end").value ? EventTime.fromInput($("fn-end").value, tz) : null;
-    if (endsAt !== null && endsAt <= startsAt) {
-      $("fn-end").setCustomValidity("The end must be after the start.");
-      $("fn-end").reportValidity();
-      return;
-    }
+    if (checkEnd()) { $("fn-end").reportValidity(); return; }
     const body = { name: $("fn-name").value.trim(), startsAt, endsAt, seating: $("fn-seating").checked };
     const j = editing
       ? await call("PUT", "function", body, null, { id: editing })
@@ -126,7 +123,43 @@ const Schedule = (() => {
     edit(null);
     set(j.functions);
   });
-  $("fn-end").addEventListener("input", () => $("fn-end").setCustomValidity(""));
+  // ---- the end time follows the start ----
+  // The end picker can't go before the start (min) or past the 48-hour limit the
+  // server enforces (max), opens on the start's day, and says so at once if the
+  // end would be before the start (e.g. the start was moved later afterwards).
+  const startIn = $("fn-start"), endIn = $("fn-end");
+  const MAX_MS = 48 * 3600e3;
+  let prefilled = "";      // the start we put in an empty end box, so the picker opens there
+
+  function checkEnd() {
+    const s = EventTime.fromInput(startIn.value, tz), e = EventTime.fromInput(endIn.value, tz);
+    const bad = !endIn.value || !Number.isFinite(s) || !Number.isFinite(e) ? ""
+      : e <= s ? "The end must be after the start."
+      : e - s > MAX_MS ? "A function can run at most 48 hours."
+      : "";
+    endIn.setCustomValidity(bad);
+    return bad;
+  }
+
+  function syncEnd() {
+    endIn.min = startIn.value || "";
+    const s = EventTime.fromInput(startIn.value, tz);
+    endIn.max = Number.isFinite(s) ? EventTime.toInput(s + MAX_MS, tz) : "";
+    if (checkEnd()) endIn.reportValidity();     // the start moved past the end: say so now
+  }
+
+  startIn.addEventListener("input", syncEnd);
+  startIn.addEventListener("change", syncEnd);
+  // Opening an empty end box: start it at the start time
+  const prefill = () => {
+    if (!endIn.value && startIn.value) { endIn.value = prefilled = startIn.value; }
+  };
+  endIn.addEventListener("focus", prefill);
+  endIn.addEventListener("pointerdown", prefill);
+  endIn.addEventListener("input", () => { prefilled = ""; if (checkEnd()) endIn.reportValidity(); });
+  endIn.addEventListener("change", () => { prefilled = ""; if (checkEnd()) endIn.reportValidity(); });
+  // Left untouched: it's still optional, so empty it again
+  endIn.addEventListener("blur", () => { if (prefilled && endIn.value === prefilled) { endIn.value = ""; endIn.setCustomValidity(""); } prefilled = ""; });
   $("fn-cancel").addEventListener("click", () => edit(null));
   $("fn-load").addEventListener("click", load);
   document.addEventListener("admin:event", () => { edit(null); tz = null; $("fn-tz-wrap").hidden = true; set([]); load(); });
