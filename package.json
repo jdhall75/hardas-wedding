@@ -1,16 +1,26 @@
 {
-  "name": "hardas-wedding",
+  "name": "hostlane",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply seating-finder --local",
-    "db:migrate:remote": "wrangler d1 migrations apply seating-finder --remote",
-    "test": "node --test --test-concurrency=1 tests/*.test.js"
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "test": "npm run build && node --test --test-concurrency=1 tests/*.test.js"
   },
   "devDependencies": {
+    "@sveltejs/adapter-cloudflare": "^9.0.1",
+    "@sveltejs/kit": "^3.5.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "svelte": "^5.60.2",
+    "vite": "^8.4.1",
     "wrangler": "^4.171.0"
+  },
+  "imports": {
+    "#lib/*": "./src/lib/*"
   }
 }

@@ -3,16 +3,13 @@
 # branch = hostlane). The wedding Worker (hardas-wedding) builds only `main`; if it ever
 # tried to build this branch, the name below wouldn't match and that build would fail.
 name = "hostlane"
-main = "src/index.js"
 compatibility_date = "2026-11-01"
 routes = [{ pattern = "hostlane.app", custom_domain = true }]
 
-# Static frontend. Only /api/* runs the Worker; everything else is served
-# straight from the edge cache.
-[assets]
-directory = "./public"
-binding = "ASSETS"
-run_worker_first = ["/api/*"]
+# No `main` or [assets] here: the SvelteKit adapter (vite.config.js) builds the
+# Worker and the asset folder and points Wrangler at them. static/ holds the files
+# served as-is; everything else, including /api/*, goes through src/hooks.server.js.
+# Build with `npm run build`, then `wrangler deploy` (Workers Builds does both).
 
 [[d1_databases]]
 binding = "DB"

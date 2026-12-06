@@ -10,3 +10,5 @@ __pycache__/
 admin-token.txt
 qr.svg
 qr.png
+.svelte-kit/
+build/

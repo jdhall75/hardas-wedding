@@ -20,7 +20,8 @@ The D1 database `seating-finder` already exists and is migrated; its ID is in
 `wrangler.toml`.
 
 1. Cloudflare dashboard → Workers & Pages → Create → **Import a repository** →
-   pick this repo. Keep the default deploy command (`npx wrangler deploy`).
+   pick this repo. Build command: `npm run build` (SvelteKit). Deploy command:
+   `npx wrangler deploy` (it finds the built Worker by itself).
 2. After the first build: Worker → Settings → Variables and Secrets → add
    `ADMIN_TOKEN` as a **Secret** (`openssl rand -hex 32`).
 3. Open `https://<worker-url>/admin.html`, upload your CSV, download the QR.
@@ -34,8 +35,18 @@ Every push to `main` redeploys. If you add a migration, run
 npm install
 npm run db:migrate:local
 echo 'ADMIN_TOKEN=dev' > .dev.vars
-npm run dev                  # http://localhost:8787/admin.html
-npm test                     # unit tests + API tests against a real local wrangler dev
+npm run dev                  # SvelteKit dev server with local D1/R2 (Vite prints the URL)
+npm run preview              # build, then run the real Worker in wrangler dev (:8787)
+npm test                     # build, then unit tests + API tests against wrangler dev
+```
+
+### Layout (SvelteKit)
+
+```
+src/routes/          pages and endpoints (being ported one page at a time)
+src/lib/server/      the JSON API (api.js), sign-in (auth.js), helpers (util.js)
+src/hooks.server.js  sends /api/* to src/lib/server/api.js
+static/              files served as-is, including the not-yet-ported .html pages
 ```
 
 ## Optional Python CLIs
@@ -155,11 +166,11 @@ $0.08 a month.
 
 ### Filter artwork
 
-The Champagne filter uses `public/art/toast-glasses.webp`, cut out of an AI-generated
+The Champagne filter uses `static/art/toast-glasses.webp`, cut out of an AI-generated
 image on a flat magenta backdrop:
 
 ```bash
-python3 tools/key-magenta.py source.jpg public/art/toast-glasses.webp
+python3 tools/key-magenta.py source.jpg static/art/toast-glasses.webp
 ```
 
 The script removes the backdrop while keeping clear glass see-through, then crops to the

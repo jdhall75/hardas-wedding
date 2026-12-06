@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import {
   normalizeName, normalizeEvent, parseCsv, parseGuestCsv, newGuestToken, safeEqual, TOKEN_LEN,
   parseFunctionInput, functionWindow, functionTaken, cleanTimeZone,
-} from "../src/lib.js";
+} from "../src/lib/server/util.js";
 import { readFileSync } from "node:fs";
 // public/exif.js is a classic browser script: run it and take the global it defines
-const EventTime = new Function(`${readFileSync(new URL("../public/event-time.js", import.meta.url), "utf8")}; return EventTime;`)();
-const Exif = new Function(`${readFileSync(new URL("../public/exif.js", import.meta.url), "utf8")}; return Exif;`)();
+const EventTime = new Function(`${readFileSync(new URL("../static/event-time.js", import.meta.url), "utf8")}; return EventTime;`)();
+const Exif = new Function(`${readFileSync(new URL("../static/exif.js", import.meta.url), "utf8")}; return Exif;`)();
 
 test("normalizeName", () => {
   const cases = [
@@ -174,6 +174,6 @@ test("event time zone: valid names only; times shown and typed in the event's zo
 test("every browser script parses", async () => {
   const { readdirSync } = await import("node:fs");
   const { execFileSync } = await import("node:child_process");
-  for (const f of readdirSync("public").filter((f) => f.endsWith(".js")))
-    execFileSync(process.execPath, ["--check", `public/${f}`]);
+  for (const f of readdirSync("static").filter((f) => f.endsWith(".js")))
+    execFileSync(process.execPath, ["--check", `static/${f}`]);
 });

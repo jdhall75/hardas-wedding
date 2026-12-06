@@ -53,7 +53,14 @@ before(async () => {
 after(() => { dev?.kill(); twilioFake.close(); rmSync(persist, { recursive: true, force: true }); });
 
 // ---- helpers ----------------------------------------------------------------
-const req = (path, init = {}) => fetch(BASE + path, init);
+// Like a browser on the site: POSTs carry this site's Origin unless a test sets its own.
+// (SvelteKit refuses cross-site form-style POSTs before they reach the API; see the
+// "cross-site form posts are refused" test.)
+const req = (path, init = {}) => {
+  const headers = new Headers(init.headers);
+  if (!headers.has("origin")) headers.set("origin", BASE);
+  return fetch(BASE + path, { ...init, headers });
+};
 const load = (csv, event = "test") =>
   req(`/api/admin/upload?e=${event}`, { method: "POST", body: csv, headers: AUTH });
 async function tokenFor(event = "test") {
@@ -80,6 +87,12 @@ test("admin requires auth", async () => {
   assert.equal((await req("/api/admin/upload?e=test", { method: "POST", body: SAMPLE })).status, 401);
   assert.equal((await req("/api/admin/upload?e=test", { method: "POST", body: SAMPLE,
     headers: { authorization: "Bearer nope" } })).status, 401);
+});
+
+test("cross-site form posts are refused", async () => {
+  const r = await fetch(`${BASE}/api/admin/upload?e=test`, { method: "POST", body: SAMPLE,
+    headers: { ...AUTH, origin: "https://evil.example", "content-type": "text/plain" } });
+  assert.equal(r.status, 403);
 });
 
 test("upload + search", async () => {
