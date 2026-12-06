@@ -124,6 +124,31 @@
     /* each household's reply on its card */
     .guest-list .rsvp { margin-top: .35rem; }
     .guest-list .rsvp-line { font-size: .92rem; display: block; }
+    /* Look: theme picker. The sample sets the guest-page variables on itself, so it wears the theme. */
+    .look-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+    .look-options { display: grid; gap: .5rem; margin-top: .4rem; }
+    .look-option { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: .75rem; padding: .6rem .75rem;
+                   border: 1px solid var(--line); background: var(--card); min-height: 3.25rem; cursor: pointer; font-weight: 400; }
+    .look-option:has(input:checked) { border-color: var(--forest); box-shadow: 0 0 0 2px var(--forest); }
+    .look-option:has(input:focus-visible) { outline: 3px solid var(--forest); outline-offset: 2px; }
+    .look-option input { width: 1.2rem; height: 1.2rem; margin: 0; }
+    .look-option strong { display: block; }
+    .look-about { display: block; font-size: .9rem; opacity: .85; }
+    .look-swatch { display: inline-flex; border: 1px solid var(--line); }
+    .look-swatch span { width: 1rem; height: 2rem; }
+    .look-accent-row { display: flex; align-items: end; gap: .75rem; }
+    .look-accent-row input[type=color] { width: 4rem; height: 2.75rem; padding: .15rem; }
+    #look-accent-note.bad { color: #8a2c2c; font-weight: 600; }
+    .look-preview { position: relative; overflow: hidden; text-align: center; padding: 1.75rem 1.25rem; margin-top: .25rem;
+                    background: var(--cream); border: 1px solid var(--line); color: var(--forest-ink); font-family: var(--serif); }
+    .look-preview[data-art="leaves"]::after { content: ""; position: absolute; right: -2.5rem; bottom: -3rem; width: 11rem; height: 11rem;
+                    background: url("/art/bloom/bottom-right-800.webp") center / contain no-repeat; opacity: .9; pointer-events: none; }
+    .look-preview p { margin: 0; }
+    .look-script { font-family: var(--script); font-size: 2.1rem; line-height: 1.1; }
+    .look-name { text-transform: uppercase; letter-spacing: .18em; font-size: .85rem; color: var(--forest); margin-top: .35rem; }
+    .look-body { margin: 1rem auto; max-width: 20rem; font-size: 1.05rem; position: relative; z-index: 1; }
+    .look-button { display: inline-block; padding: .7rem 1.6rem; background: var(--forest); color: #fff; font-family: var(--serif); position: relative; z-index: 1; }
+
     /* Email invitations */
     .em-preview { width: 100%; height: 30rem; border: 1px solid var(--line); background: #faf7f0; margin-top: .75rem; }
     .em-test { margin-top: 1rem; align-items: end; grid-template-columns: minmax(0, 1fr) auto; }
@@ -266,6 +291,29 @@
         <button id="det-save" type="submit">Save details</button>
       </form>
       <p id="det-status" class="caps" role="status" style="text-align:center"></p>
+    </section>
+
+    <!-- Look: the event's theme (admin-theme.js; packs in static/shared/themes.js) -->
+    <section class="block" aria-labelledby="look-title">
+      <header><p class="caps">Event</p><h1 id="look-title">Look</h1></header>
+      <p class="hint">Pick the look of your guest pages and emails: colors, lettering and artwork.</p>
+      <form id="look-form" class="stack">
+        <fieldset class="look-fieldset"><legend class="caps">Theme</legend><div id="look-options" class="look-options"></div></fieldset>
+        <div class="look-accent-row">
+          <div><label class="caps" for="look-accent">Accent color</label>
+            <input id="look-accent" type="color" aria-describedby="look-accent-note"></div>
+          <button id="look-accent-reset" type="button" class="ghost" hidden>Use the theme's</button>
+        </div>
+        <p id="look-accent-note" class="hint"></p>
+        <div id="look-preview" class="look-preview" role="group" aria-label="Sample of this look" data-art="none">
+          <p class="look-script">Kindly reply</p>
+          <p class="look-name">Your event's name</p>
+          <p class="look-body">Please reply by December 5. We can't wait to celebrate with you.</p>
+          <span class="look-button">RSVP</span>
+        </div>
+        <button id="look-save" type="submit">Save look</button>
+      </form>
+      <p id="look-status" class="caps" role="status" style="text-align:center"></p>
     </section>
 
     <!-- Invite list: households with email and mailing address (admin-households.js) -->
@@ -622,6 +670,7 @@
   <script src="/admin-signin.js"></script>
   <script src="/admin-create.js"></script>
   <script src="/admin-details.js"></script>
+  <script src="/admin-theme.js"></script>
   <script>
     // Admin: let sw-update.js reload only in the first seconds after opening (when a phone is
     // still on an older service worker), never later, so a half-filled form isn't lost.

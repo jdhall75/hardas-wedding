@@ -15,6 +15,8 @@ import { EMAIL_RE } from "./invites.js";
 import { rsvpClosed } from "./rsvp.js";
 import { KINDS, cleanEmailSettings, composeEmail, defaultSubject, sendError } from "./email.js";
 import { whenText, dayText } from "#shared/event-text.js";
+import { resolveTheme } from "#shared/themes.js";
+import { themeOf } from "./theme.js";
 
 export const SEND_BATCH = 25;
 const FROM_DEFAULT = "invites@hostlane.app";
@@ -24,7 +26,7 @@ const fromAddress = (env) => env.EMAIL_FROM || FROM_DEFAULT;
 
 async function eventRow(db, event) {
   const [e, f] = await Promise.all([
-    db.prepare("SELECT title, hosts, tz, rsvp_deadline, email_subject, email_message, reply_to FROM events WHERE event = ?1").bind(event).first(),
+    db.prepare("SELECT title, hosts, tz, rsvp_deadline, email_subject, email_message, reply_to, theme, theme_accent FROM events WHERE event = ?1").bind(event).first(),
     db.prepare("SELECT MIN(starts_at) AS first FROM functions WHERE event = ?1").bind(event).first(),
   ]);
   return { ...(e ?? {}), first: f?.first ?? null };
@@ -56,6 +58,7 @@ function build(kind, e, h, origin) {
   return composeEmail({
     kind,
     event: { title: e.title, hosts: e.hosts },
+    theme: resolveTheme(themeOf(e).theme, e.theme_accent),   // the event's look, in email form
     household: h?.name ?? "Sample Household",
     settings: settingsOf(e),
     rsvpUrl: `${origin}/r/${h?.rsvp_token ?? "sample-link"}`,

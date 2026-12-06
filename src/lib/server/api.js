@@ -45,6 +45,7 @@
  *   PUT  /api/admin/household-invite?e=&id=&f= -> {invited}: invite a household to an invite-only function, or not
  *   RSVPs (see rsvps.js): GET/POST /api/rsvp/<token> for the household's own link;
  *   GET/PUT /api/admin/rsvp-settings?e= (reply-by day, meals); GET /api/admin/rsvps.csv?e=
+ *   GET/PUT /api/admin/theme?e=              -> {theme, accent}: the look of guest pages, email and print
  *   GET/PUT /api/admin/email-settings?e=; POST /api/admin/emails/{preview,test,send}?e= (see mailer.js)
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
  *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
@@ -75,6 +76,7 @@ import {
 import * as Households from "./households.js";
 import * as Rsvps from "./rsvps.js";
 import * as Mailer from "./mailer.js";
+import * as Theme from "./theme.js";
 import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeAccount, eventsFor } from "./auth.js";
 
 // Only the default export may live in this file: Workers treat named
@@ -224,10 +226,10 @@ function cleanHosts(v) {
   return !h ? null : h.length > 60 ? false : h;
 }
 
-/** What guest pages show: {title, hosts, tz}. */
+/** What guest pages show: {title, hosts, tz, theme: {theme, accent}}. */
 async function eventDetails(db, event) {
-  const r = await db.prepare("SELECT title, hosts, tz FROM events WHERE event = ?1").bind(event).first();
-  return { title: r?.title ?? null, hosts: r?.hosts ?? null, tz: r?.tz ?? null };
+  const r = await db.prepare("SELECT title, hosts, tz, theme, theme_accent FROM events WHERE event = ?1").bind(event).first();
+  return { title: r?.title ?? null, hosts: r?.hosts ?? null, tz: r?.tz ?? null, theme: Theme.themeOf(r) };
 }
 
 /** Owners and admins rename the event or change who guests share with. */
@@ -782,6 +784,8 @@ export default {
           case "GET /api/admin/rsvp-settings": return json(await Rsvps.getSettings(db, event));
           case "PUT /api/admin/rsvp-settings": return Rsvps.putSettings(request, db, event);
           case "GET /api/admin/rsvps.csv": return Rsvps.exportCsv(db, event);
+          case "GET /api/admin/theme": return json(await Theme.getTheme(db, event));
+          case "PUT /api/admin/theme": return Theme.putTheme(request, db, event);
           case "GET /api/admin/email-settings": return json(await Mailer.getSettings(db, env, event));
           case "PUT /api/admin/email-settings": return Mailer.putSettings(request, db, env, event);
           case "POST /api/admin/emails/preview": return Mailer.preview(request, db, event, url.origin);

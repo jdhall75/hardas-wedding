@@ -4,6 +4,7 @@
 // reactive, so any page that reads eventInfo.title re-renders when it changes.
 // The wording rules live in static/shared/event-text.js, shared with the old pages.
 import { hostsOf, titleOf, fillText, infoFrom } from "#shared/event-text.js";
+import { guestTheme } from "./theme.svelte.js";
 
 const key = (event) => `event.info.${event}`;
 
@@ -14,6 +15,7 @@ export class EventInfo {
   /** @param {string} event  the event slug; last answer is kept per event in localStorage */
   constructor(event) {
     this.event = event;
+    guestTheme.init(event);   // paints the event's theme from the last visit, before the network answers
     // A return visit paints the names at once, before the network answers
     try { this.info = JSON.parse(localStorage.getItem(key(event))) || null; } catch {}
   }
@@ -22,6 +24,7 @@ export class EventInfo {
   use(json) {
     if (!json) return;
     this.info = infoFrom(json);
+    guestTheme.use(json.theme);   // {theme, accent}
     try { localStorage.setItem(key(this.event), JSON.stringify(this.info)); } catch {}
   }
 

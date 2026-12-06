@@ -1,6 +1,7 @@
 // Invitation and reminder emails: the settings and the message itself. Pure: no D1, no
 // sending (mailer.js does that), so the wording is easy to test.
 import { EMAIL_RE } from "./invites.js";
+import { resolveTheme, emailStyle } from "#shared/themes.js";
 
 export const EMAIL_LIMITS = { subject: 150, message: 2000 };
 export const KINDS = ["invite", "reminder"];
@@ -34,13 +35,15 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
  * @param {"invite"|"reminder"} o.kind
  * @param {{title?: string|null, hosts?: string|null}} o.event
  * @param {string} o.household     the household's name ("The Rao Family")
+ * @param {object} [o.theme]       a resolved theme (shared/themes.js); the default look when omitted
  * @param {{subject?: string|null, message?: string|null}} o.settings
  * @param {string} o.rsvpUrl       their personal link
  * @param {string|null} o.when     "Sat, Jun 5, 6:00 PM" (first function), or null
  * @param {string|null} o.replyBy  "June 1" (reply-by day), or null
  * @returns {{subject: string, text: string, html: string}}
  */
-export function composeEmail({ kind, event, household, settings, rsvpUrl, when, replyBy }) {
+export function composeEmail({ kind, event, household, settings, rsvpUrl, when, replyBy, theme }) {
+  const t = emailStyle(theme ?? resolveTheme());   // colors and email-safe fonts from the event's theme
   const title = event.title || "Our celebration";
   const subject = kind === "invite" && settings.subject ? settings.subject : defaultSubject(kind, event.title);
   const lead = kind === "reminder"
@@ -57,14 +60,15 @@ export function composeEmail({ kind, event, household, settings, rsvpUrl, when, 
   ].filter(Boolean).join("\n\n") + "\n";
 
   const p = (s, style = "") => `<p style="margin:0 0 16px;${style}">${esc(s).replace(/\n/g, "<br>")}</p>`;
-  const html = `<!doctype html><html><body style="margin:0;background:#faf7f0;">
-<div style="max-width:520px;margin:0 auto;padding:32px 24px;font-family:Georgia,'Times New Roman',serif;font-size:17px;line-height:1.5;color:#2b2b2b;">
+  const html = `<!doctype html><html><body style="margin:0;background:${t.paper};">
+<div style="max-width:520px;margin:0 auto;padding:32px 24px;font-family:${t.body};font-size:17px;line-height:1.5;color:${t.ink};">
+${t.header ? `<p style="margin:0 0 24px;"><img src="${esc(t.header)}" alt="" width="100%" style="display:block;max-width:100%;height:auto;border:0;"></p>` : ""}
 ${p(`Dear ${household},`)}
 ${p(lead)}
 ${note.map((n) => p(n)).join("\n")}
 ${details.map((d) => p(d)).join("\n")}
-<p style="margin:24px 0;"><a href="${esc(rsvpUrl)}" style="display:inline-block;padding:12px 24px;background:#2f4a36;color:#ffffff;text-decoration:none;font-family:Arial,sans-serif;font-size:16px;">${kind === "reminder" ? "Reply now" : "RSVP"}</a></p>
-${p("Or open this link (it's just for your household):", "font-size:14px;color:#555;")}
+<p style="margin:24px 0;"><a href="${esc(rsvpUrl)}" style="display:inline-block;padding:12px 24px;background:${t.accent};color:#ffffff;text-decoration:none;font-family:${t.display};font-size:16px;">${kind === "reminder" ? "Reply now" : "RSVP"}</a></p>
+${p("Or open this link (it's just for your household):", `font-size:14px;color:${t.ink};`)}
 ${p(rsvpUrl, "font-size:14px;word-break:break-all;")}
 ${signoff ? p(signoff, "margin-top:24px;") : ""}
 </div></body></html>`;

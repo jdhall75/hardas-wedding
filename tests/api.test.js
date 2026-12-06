@@ -1082,3 +1082,33 @@ test("email invitations: settings, preview, test send, batches, once only, remin
   j = await (await jsonReq(`/api/admin/emails/send?e=other-ev`, "POST", { kind: "invite", ids: [hh["The Ones"].id] })).json();
   assert.equal(j.results[0].reason, "not on this event's list");
 });
+
+test("themes: the hosts choose, guest pages, RSVPs and emails follow, bad choices are refused", async () => {
+  const E = "theme-ev";
+  await jsonReq(`/api/admin/details?e=${E}`, "PUT", { title: "Look Test", hosts: "A & B" });
+  let t = await (await req(`/api/admin/theme?e=${E}`, { headers: AUTH })).json();
+  assert.deepEqual(t, { theme: "forest", accent: null });
+
+  assert.equal((await jsonReq(`/api/admin/theme?e=${E}`, "PUT", { theme: "nope" })).status, 400);
+  assert.equal((await jsonReq(`/api/admin/theme?e=${E}`, "PUT", { theme: "blush", accent: "#ffee99" })).status, 400);
+  assert.equal((await jsonReq(`/api/admin/theme?e=nowhere`, "PUT", { theme: "blush" })).status, 400, "no such event yet");
+  t = await (await jsonReq(`/api/admin/theme?e=${E}`, "PUT", { theme: "blush", accent: "#7A2E3E" })).json();
+  assert.deepEqual(t, { theme: "blush", accent: "#7a2e3e" });
+
+  // guests: /api/event and the household RSVP both say which look to wear
+  const ev = await (await guest(`/api/event?e=${E}`, E)).json();
+  assert.deepEqual(ev.theme, { theme: "blush", accent: "#7a2e3e" });
+  const imp = await (await req(`/api/admin/households/import?e=${E}`, { method: "POST", headers: { ...AUTH, "content-type": "text/csv" },
+    body: "Guest,Household,Email\nAnn One,The Ones,ann@example.com\n" })).json();
+  const rs = await (await req(`/api/rsvp/${imp.households[0].rsvpToken}`)).json();
+  assert.deepEqual(rs.event.theme, { theme: "blush", accent: "#7a2e3e" });
+
+  // email wears it
+  const pv = await (await jsonReq(`/api/admin/emails/preview?e=${E}`, "POST", { kind: "invite" })).json();
+  assert.ok(pv.html.includes("#7a2e3e") && pv.html.includes("#fbf1ef"), "blush accent and paper in the email");
+
+  // choosing the default again stores nothing special
+  t = await (await jsonReq(`/api/admin/theme?e=${E}`, "PUT", { theme: "forest" })).json();
+  assert.deepEqual(t, { theme: "forest", accent: null });
+  assert.deepEqual((await (await guest(`/api/event?e=${E}`, E)).json()).theme, { theme: "forest", accent: null });
+});

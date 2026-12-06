@@ -14,6 +14,7 @@
   import { onMount, tick } from "svelte";
   import { page } from "$app/state";
   import Blooms from "#lib/guest/Blooms.svelte";
+  import { guestTheme } from "#lib/guest/theme.svelte.js";
   import PersonAnswers from "#lib/guest/rsvp/PersonAnswers.svelte";
   import { titleOf, hostsOf, dayText } from "#shared/event-text.js";
   import { answerText, isComing } from "#shared/rsvp-text.js";
@@ -42,8 +43,11 @@
   /** Copy a server answer into the form. Answers the household hasn't given stay undefined. */
   const formPerson = (p) => ({ key: String(p.id), id: p.id, name: p.name, attending: { ...p.attending }, meal: p.meal, dietary: p.dietary });
 
+  guestTheme.init(null);          // this page has only the token, so there's no cached theme to paint early
+
   function take(json) {
     s = json;
+    guestTheme.use(json.event?.theme);
     people = json.people.filter((p) => p.kind !== "plus_one").map(formPerson);
     plusOnes = json.people.filter((p) => p.kind === "plus_one").map(formPerson);
     note = json.note;
@@ -201,15 +205,15 @@
   .by { margin: .35rem 0 0; font-style: italic; color: var(--forest); font-size: 1.1rem; }
 
   form { display: block; }
-  .plus { text-align: left; padding: 1.25rem 0 .25rem; border-top: 1px solid rgba(47, 74, 52, .14); }
+  .plus { text-align: left; padding: 1.25rem 0 .25rem; border-top: 1px solid color-mix(in srgb, var(--forest) 14%, transparent); }
   .plus p { margin: 0 0 .75rem; font-size: 1.15rem; color: var(--forest-ink); }
 
   .note-label { display: block; text-align: left; margin: 1.5rem 0 .35rem; }
   textarea { text-align: left; width: 100%; box-sizing: border-box; font: inherit; font-size: 1.15rem; padding: .7rem .9rem;
-             border: 1px solid var(--line); background: rgba(251, 248, 241, .92); color: var(--forest-ink); }
+             border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 92%, transparent); color: var(--forest-ink); }
 
   .outline { min-height: 48px; padding: .6rem 1.2rem; font: inherit; font-size: 1.1rem; cursor: pointer;
-             border: 1px solid var(--forest); background: rgba(251, 248, 241, .9); color: var(--forest); }
+             border: 1px solid var(--forest); background: color-mix(in srgb, var(--card) 90%, transparent); color: var(--forest); }
   .send { width: 100%; margin-top: 1.25rem; min-height: 54px; font: inherit; font-size: 1.25rem; cursor: pointer;
           border: 1px solid var(--forest); background: var(--forest); color: var(--cream); }
   .send:disabled { opacity: .6; }
@@ -218,7 +222,7 @@
   .summary { text-align: center; outline: none; }
   .lead { margin: 0 0 1rem; font-family: var(--serif); font-size: 1.5rem; color: var(--forest-ink); }
   .summary ul { list-style: none; margin: 0 0 1.25rem; padding: 0; text-align: left; }
-  .summary li { padding: .6rem 0; border-top: 1px solid rgba(47, 74, 52, .12); }
+  .summary li { padding: .6rem 0; border-top: 1px solid color-mix(in srgb, var(--forest) 12%, transparent); }
   .summary li:first-child { border-top: 0; }
   .who { display: block; font-size: 1.2rem; font-weight: 600; color: var(--forest-ink); }
   .what { display: block; font-size: 1.1rem; color: var(--forest); }

@@ -1,11 +1,11 @@
 // Unit tests for pure helpers.  Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   normalizeName, normalizeEvent, parseCsv, parseGuestCsv, newGuestToken, safeEqual, TOKEN_LEN,
   parseFunctionInput, functionWindow, functionTaken, cleanTimeZone,
 } from "../src/lib/server/util.js";
-import { readFileSync } from "node:fs";
 // public/exif.js is a classic browser script: run it and take the global it defines
 const EventTime = new Function(`${readFileSync(new URL("../static/event-time.js", import.meta.url), "utf8")}; return EventTime;`)();
 const Exif = new Function(`${readFileSync(new URL("../static/exif.js", import.meta.url), "utf8")}; return Exif;`)();
@@ -325,4 +325,54 @@ test("sendError: account-wide problems stop the run, address problems don't", ()
   assert.equal(sendError("E_SENDER_DOMAIN_NOT_CONFIGURED").stop, true);
   assert.equal(sendError("E_RECIPIENT_SUPPRESSED").stop, false);
   assert.equal(sendError("E_SOMETHING_NEW").stop, false);
+});
+
+// ---- Themes (static/shared/themes.js) ----
+import { THEMES, DEFAULT_THEME, COLOR_TOKENS, contrast, cleanThemeChoice, resolveTheme, themeVars, emailStyle } from "../static/shared/themes.js";
+
+test("themes: every pack defines every token, and the default pack matches styles.css", () => {
+  for (const [id, p] of Object.entries(THEMES)) {
+    for (const k of COLOR_TOKENS) assert.match(p.colors[k], /^#[0-9a-f]{6}$/, `${id}.${k}`);
+    for (const k of ["script", "serif", "emailDisplay", "emailBody"]) assert.ok(p.fonts[k], `${id}.${k}`);
+    assert.ok(contrast(p.colors.ink, p.colors.paper) >= 7, `${id}: body text readable`);
+    assert.ok(contrast(p.colors.accent, p.colors.paper) >= 4.5 && contrast(p.colors.accent, "#ffffff") >= 4.5, `${id}: accent readable`);
+  }
+  // styles.css holds the default look so the page never flashes: it must not drift from the pack
+  const css = readFileSync(new URL("../static/styles.css", import.meta.url), "utf8");
+  const root = css.slice(css.indexOf(":root"), css.indexOf("}", css.indexOf(":root")));
+  const vars = themeVars(resolveTheme(DEFAULT_THEME));
+  for (const [name, value] of Object.entries(vars)) {
+    const m = new RegExp(`${name}:\\s*([^;]+);`).exec(root);
+    assert.ok(m, `${name} in styles.css`);
+    assert.equal(m[1].trim(), value, `${name} matches the ${DEFAULT_THEME} pack`);
+  }
+});
+
+test("themes: resolveTheme falls back, applies the accent; themeVars and emailStyle follow", () => {
+  assert.equal(resolveTheme("gone").id, DEFAULT_THEME);
+  assert.equal(resolveTheme(null).colors.accent, THEMES.forest.colors.accent);
+  assert.equal(resolveTheme("blush", "#123456").colors.accent, "#123456");
+  assert.equal(resolveTheme("blush", "red").colors.accent, THEMES.blush.colors.accent, "a non-hex accent is ignored");
+  assert.equal(themeVars(resolveTheme("modern"))["--forest"], THEMES.modern.colors.accent);
+  const e = emailStyle(resolveTheme("modern"));
+  assert.match(e.body, /Helvetica/);
+  assert.equal(e.accent, THEMES.modern.colors.accent);
+});
+
+test("cleanThemeChoice: default id, normalised accent, unreadable accents refused", () => {
+  assert.deepEqual(cleanThemeChoice({}).choice, { theme: "forest", accent: null });
+  assert.deepEqual(cleanThemeChoice({ theme: "blush", accent: " #8A3B4A " }).choice, { theme: "blush", accent: "#8a3b4a" });
+  assert.match(cleanThemeChoice({ theme: "nope" }).error, /listed themes/);
+  assert.match(cleanThemeChoice({ accent: "green" }).error, /#2f4a34/);
+  assert.match(cleanThemeChoice({ accent: "#ffd54a" }).error, /too light/);
+  assert.ok(contrast("#000000", "#ffffff") > 20.9);
+});
+
+test("composeEmail: the theme's colors and fonts, and the default look without one", () => {
+  const o = { kind: "invite", event: { title: "T", hosts: "H" }, household: "The Raos", settings: {}, rsvpUrl: "https://x.co/r/a", when: null, replyBy: null };
+  const dflt = composeEmail(o).html;
+  assert.ok(dflt.includes(THEMES.forest.colors.accent) && dflt.includes(THEMES.forest.colors.paper) && dflt.includes("Georgia"));
+  const modern = composeEmail({ ...o, theme: resolveTheme("modern", "#123456") }).html;
+  assert.ok(modern.includes("#123456") && modern.includes(THEMES.modern.colors.paper) && modern.includes("Helvetica"));
+  assert.ok(!modern.includes(THEMES.forest.colors.accent) && !modern.includes("Georgia"));
 });

@@ -82,7 +82,7 @@
 </div>
 
 <style>
-  .person { text-align: left; padding: 1.25rem 0; border-top: 1px solid rgba(47, 74, 52, .14); }
+  .person { text-align: left; padding: 1.25rem 0; border-top: 1px solid color-mix(in srgb, var(--forest) 14%, transparent); }
   .person:first-child { border-top: 0; padding-top: 0; }
   .person-name { margin: 0 0 .75rem; font-family: var(--serif); font-weight: 600; font-size: 1.45rem; color: var(--forest-ink); }
 
@@ -94,7 +94,7 @@
   .answer { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
   .answer legend { grid-column: 1 / -1; float: left; width: 100%; }
   .choice { position: relative; display: flex; align-items: center; justify-content: center; text-align: center;
-            min-height: 52px; padding: .5rem .6rem; border: 1px solid var(--line); background: rgba(251, 248, 241, .92);
+            min-height: 52px; padding: .5rem .6rem; border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 92%, transparent);
             color: var(--forest-ink); font-size: 1.1rem; line-height: 1.2; cursor: pointer; }
   .choice input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
   .choice:has(input:checked) { background: var(--forest); border-color: var(--forest); color: var(--cream); }
@@ -102,7 +102,7 @@
 
   .caps { display: block; margin: .9rem 0 .35rem; }
   select { width: 100%; min-height: 48px; font: inherit; font-size: 1.15rem; padding: .5rem .75rem;
-           border: 1px solid var(--line); background: rgba(251, 248, 241, .92); color: var(--forest-ink); }
+           border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 92%, transparent); color: var(--forest-ink); }
 
   .link { background: none; border: 0; padding: .4rem 0; font: inherit; font-size: 1.05rem; color: var(--forest);
           text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

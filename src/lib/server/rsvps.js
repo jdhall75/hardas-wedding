@@ -13,7 +13,8 @@
 import { json, newGuestToken } from "./util.js";
 import { cleanRsvp, cleanRsvpSettings, rsvpClosed, rsvpCsv } from "./rsvp.js";
 import { list as listHouseholds } from "./households.js";
-import { askedFor } from "#shared/rsvp-text.js";   // the one rule for who's asked about what
+import { askedFor } from "#shared/rsvp-text.js";
+import { themeOf } from "./theme.js";   // the one rule for who's asked about what
 
 export const TOKEN_RE = /^[a-z0-9]{20}$/;
 
@@ -37,7 +38,7 @@ const parseMeals = (text) => { try { const m = JSON.parse(text ?? "[]"); return 
 
 /** A household with the event settings the RSVP needs, found by `column` (rsvp_token or id); null if none. */
 const loadHousehold = (db, column, value) => db.prepare(
-  "SELECT h.id, h.event, h.name, h.plus_ones, h.rsvp_at, h.rsvp_note, e.title, e.hosts, e.tz, e.rsvp_deadline, e.meals " +
+  "SELECT h.id, h.event, h.name, h.plus_ones, h.rsvp_at, h.rsvp_note, e.title, e.hosts, e.tz, e.rsvp_deadline, e.meals, e.theme, e.theme_accent " +
   `FROM households h LEFT JOIN events e ON e.event = h.event WHERE h.${column} = ?1`,
 ).bind(value).first();
 
@@ -56,7 +57,7 @@ async function state(db, h) {
   const attending = new Map(ps.map((p) => [p.id, {}]));
   for (const r of rs) if (attending.has(r.person_id)) attending.get(r.person_id)[r.function_id] = !!r.attending;
   return {
-    event: { title: h.title ?? null, hosts: h.hosts ?? null, tz: h.tz ?? null },
+    event: { title: h.title ?? null, hosts: h.hosts ?? null, tz: h.tz ?? null, theme: themeOf(h) },
     household: { name: h.name, plusOnes: h.plus_ones },
     deadline: h.rsvp_deadline ?? null,
     closed: rsvpClosed(h.rsvp_deadline, h.tz),
