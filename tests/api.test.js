@@ -1386,3 +1386,59 @@ test("onboarding: the host says what kind of event, when, and how invitations go
   assert.equal((await post("/api/events", { title: "Soon", event: "onboard-soon", type: "wedding", date: day(5) }, H)).status, 201);
   assert.equal((await (await req("/api/admin/rsvp-settings?e=onboard-soon", { headers: H })).json()).deadline, null);
 });
+
+test("delete my account: needs the password and the typed email; leaves others' events alone; removes what's only theirs", async () => {
+  const IP = { "cf-connecting-ip": "203.0.113.99" };
+  const post = (path, body, headers = {}) => jsonReq(path, "POST", body, { ...IP, ...headers });
+  const cookieOf = (r) => r.headers.getSetCookie().find((c) => c.startsWith("admin_session=")).split(";")[0];
+  const PW = "a deletion passphrase";
+  const signup = async (email) => ({ email, H: { cookie: cookieOf(await post("/api/auth/signup", { email, password: PW })) } });
+  const ann = await signup("ann-del@example.com"), bo = await signup("bo-del@example.com");
+
+  // Ann owns three events: one of her own (with a guest list and a photo), one shared with Bo as a co-owner, one where Bo is only an admin
+  const mk = (who, event) => post("/api/events", { title: `${event} party`, event }, who.H);
+  for (const e of ["del-mine", "del-shared", "del-teamed"]) assert.equal((await mk(ann, e)).status, 201);
+  assert.equal((await jsonReq("/api/admin/team?e=del-shared", "POST", { login: bo.email, role: "owner" }, ann.H)).status, 200);
+  assert.equal((await jsonReq("/api/admin/team?e=del-teamed", "POST", { login: bo.email, role: "admin" }, ann.H)).status, 200);
+  await load("Guest,Table,Party\nAsha Rao,Table 1,The Raos\nVik Rao,Table 1,The Raos\n", "del-mine");
+  const tok = await tokenFor("del-mine");
+  assert.equal((await upload(JPEG, { event: "del-mine", token: tok })).status, 201);
+
+  // what it would do
+  const acct = await (await req("/api/auth/account", { headers: ann.H })).json();
+  assert.equal(acct.canDelete, true);
+  assert.deepEqual(acct.events.map((e) => [e.event, e.outcome]), [["del-mine", "delete"], ["del-shared", "leave"], ["del-teamed", "blocked"]]);
+  assert.equal(acct.events[0].people, 2);
+  assert.equal(acct.events[0].photos, 1);
+  assert.equal((await req("/api/auth/account")).status, 401);
+
+  // refused: no session, wrong email typed, wrong password, and the only-owner-with-a-team event
+  assert.equal((await post("/api/auth/delete-account", { password: PW, confirm: ann.email })).status, 401);
+  assert.equal((await post("/api/auth/delete-account", { password: PW, confirm: "someone@else.com" }, ann.H)).status, 400);
+  assert.equal((await post("/api/auth/delete-account", { password: "wrong password here", confirm: ann.email }, ann.H)).status, 401);
+  const blocked = await post("/api/auth/delete-account", { password: PW, confirm: ann.email }, ann.H);
+  assert.equal(blocked.status, 409);
+  assert.deepEqual((await blocked.json()).blocked.map((e) => e.event), ["del-teamed"]);
+  assert.equal((await req("/api/admin/stats?e=del-mine", { headers: ann.H })).status, 200, "nothing was deleted");
+
+  // make Bo an owner of the last one too; now it goes through
+  assert.equal((await jsonReq("/api/admin/team?e=del-teamed", "POST", { login: bo.email, role: "owner" }, ann.H)).status, 200);
+  const gone = await post("/api/auth/delete-account", { password: PW, confirm: " ANN-del@example.com " }, ann.H);
+  assert.equal(gone.status, 200);
+  const done = await gone.json();
+  assert.deepEqual(done.deleted.map((e) => e.event), ["del-mine"]);
+  assert.deepEqual(done.left.map((e) => e.event).sort(), ["del-shared", "del-teamed"]);
+
+  // she is gone: no session, no sign-in; her own event and its data are gone (the address is free again); Bo's events live on
+  assert.equal((await req("/api/auth/me", { headers: ann.H })).status, 401);
+  assert.equal((await post("/api/auth/login", { email: ann.email, password: PW })).status, 401);
+  assert.equal((await (await req("/api/events/available?e=del-mine", { headers: bo.H })).json()).available, true);
+  assert.equal((await req("/api/admin/stats?e=del-mine", { headers: bo.H })).status, 401);
+  const mine = await (await req("/api/auth/me", { headers: bo.H })).json();
+  assert.deepEqual(mine.events.map((e) => [e.event, e.role]), [["del-shared", "owner"], ["del-teamed", "owner"]]);
+
+  // someone with no events can delete too, and the email can be used to sign up again
+  const cy = await signup("cy-del@example.com");
+  assert.equal((await post("/api/auth/delete-account", { password: PW, confirm: cy.email }, cy.H)).status, 200);
+  assert.equal((await post("/api/auth/signup", { email: cy.email, password: PW })).status, 200);
+});

@@ -55,6 +55,7 @@
                          border: 1px solid var(--forest); color: var(--forest); cursor: pointer; font-size: 1rem; }
     .fn label.file-btn:focus-within { outline: 3px solid var(--forest); outline-offset: 2px; }
     main button.armed { background: #8e1b1b; border-color: #8e1b1b; color: #fff; }
+    main button.danger { background: #8e1b1b; border-color: #8e1b1b; color: #fff; }
     #fn-form { background: var(--card); border: 1px solid var(--line); padding: 1rem; }
     #fn-form legend { font-family: var(--serif); font-size: 1.2rem; padding: 0 .3rem; }
     .switch-row { display: flex; align-items: center; gap: .75rem; min-height: 44px; }
@@ -592,6 +593,26 @@
       <p id="team-status" class="caps" role="status" style="text-align:center"></p>
     </section>
 
+    <!-- Your account: delete it (admin-account.js; rules in src/lib/server/account.js). Email accounts only. -->
+    <section id="acct" class="block" aria-labelledby="acct-title" hidden>
+      <header><p class="caps">Your account</p><h1 id="acct-title">Delete my account</h1></header>
+      <details id="acct-details">
+        <summary>Delete my account…</summary>
+        <div class="stack" style="margin-top:.75rem">
+          <p class="hint">This can't be undone. Download anything you want to keep first (the invite list and RSVPs have download buttons above, and the photos can be saved to a folder).</p>
+          <ul id="acct-events" class="hint"></ul>
+          <form id="acct-form" class="stack" autocomplete="off">
+            <div><label class="caps" for="acct-pass">Your password</label>
+              <input id="acct-pass" type="password" required autocomplete="current-password"></div>
+            <div><label class="caps" for="acct-confirm">Type your email address to confirm</label>
+              <input id="acct-confirm" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+            <button id="acct-go" type="submit" class="danger">Delete my account for good</button>
+          </form>
+          <p id="acct-status" class="caps" role="status" style="text-align:center"></p>
+        </div>
+      </details>
+    </section>
+
     <section class="photos-head" aria-labelledby="photos-title">
       <p class="caps">Event camera</p>
       <h1 id="photos-title">Photos</h1>
@@ -732,6 +753,7 @@
   <script src="/admin-signin.js"></script>
   <script src="/admin-timeline.js"></script>
   <script src="/admin-create.js"></script>
+  <script src="/admin-account.js"></script>
   <script src="/admin-details.js"></script>
   <script src="/admin-theme.js"></script>
   <script>

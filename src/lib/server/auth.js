@@ -11,6 +11,8 @@
  *   POST /api/auth/verify  {login, code}  -> sets the session cookie; returns the user's events
  *   GET  /api/auth/me                     -> who's signed in, and their events
  *   POST /api/auth/logout                 -> ends this browser's session
+ *   GET  /api/auth/account                -> what deleting this account would do to each event (see account.js)
+ *   POST /api/auth/delete-account {password, confirm} -> deletes the account (email accounts: needs the password)
  *
  * Texts go through Twilio Verify, which makes, sends and checks the code itself; we only call it for
  * listed numbers, so strangers can't run up the bill. Secrets: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
@@ -18,6 +20,8 @@
  *
  * The ADMIN_TOKEN secret (Authorization: Bearer) still works everywhere as the master key.
  */
+
+import * as Account from "./account.js";
 
 export const CODE_TTL_MS = 10 * 60e3;        // Twilio Verify's default code lifetime is also 10 minutes
 export const CODE_MAX_ATTEMPTS = 5;
@@ -103,6 +107,26 @@ export const isLocal = (url) => ["localhost", "127.0.0.1"].includes(new URL(url)
 function sessionCookie(url, token, maxAgeSec) {
   const secure = isLocal(url) ? "" : "; Secure";   // wrangler dev is plain http
   return `${COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSec}${secure}`;
+}
+
+/**
+ * Is this the account's password? "ok", "wrong", or "limited" (too many wrong tries from this login or address).
+ * Wrong tries are counted; the same work is done whether or not the account exists, so timing doesn't reveal it.
+ */
+async function checkPassword(db, login, password, ip, now) {
+  const fails = await db.prepare(
+    "SELECT (SELECT COUNT(*) FROM login_attempts WHERE login = ?1 AND at > ?2) AS byLogin, " +
+    "(SELECT COUNT(*) FROM login_attempts WHERE ip = ?3 AND at > ?4) AS byIp",
+  ).bind(login, now - 15 * 60e3, ip, now - 3600e3).first();
+  if (fails.byLogin >= FAILS_PER_LOGIN || fails.byIp >= FAILS_PER_IP) return "limited";
+  const acct = await db.prepare("SELECT pw_hash, pw_salt, pw_iter FROM accounts WHERE login = ?1").bind(login).first();
+  const got = await pbkdf2(password, acct?.pw_salt ?? DUMMY_SALT, acct?.pw_iter ?? PW_ITER);
+  if (acct && sameHex(got, acct.pw_hash)) return "ok";
+  await db.batch([
+    db.prepare("INSERT INTO login_attempts (login, ip, at) VALUES (?1, ?2, ?3)").bind(login, ip, now),
+    db.prepare("DELETE FROM login_attempts WHERE at < ?1").bind(now - 86400e3),
+  ]);
+  return "wrong";
 }
 
 /** Start a session for login: a Response with the cookie set. */
@@ -277,23 +301,9 @@ export async function handleAuth(request, env, url, json) {
       const password = String(body?.password ?? "");
       const wrong = () => json({ error: "That email and password don't match." }, 401);
       if (!login || !password || password.length > PW_MAX) return wrong();
-      const fails = await db.prepare(
-        "SELECT (SELECT COUNT(*) FROM login_attempts WHERE login = ?1 AND at > ?2) AS byLogin, " +
-        "(SELECT COUNT(*) FROM login_attempts WHERE ip = ?3 AND at > ?4) AS byIp",
-      ).bind(login, now - 15 * 60e3, ip, now - 3600e3).first();
-      if (fails.byLogin >= FAILS_PER_LOGIN || fails.byIp >= FAILS_PER_IP) {
-        return json({ error: "Too many tries. Wait a few minutes and try again." }, 429);
-      }
-      const acct = await db.prepare("SELECT pw_hash, pw_salt, pw_iter FROM accounts WHERE login = ?1").bind(login).first();
-      // Same work whether or not the account exists
-      const got = await pbkdf2(password, acct?.pw_salt ?? DUMMY_SALT, acct?.pw_iter ?? PW_ITER);
-      if (!acct || !sameHex(got, acct.pw_hash)) {
-        await db.batch([
-          db.prepare("INSERT INTO login_attempts (login, ip, at) VALUES (?1, ?2, ?3)").bind(login, ip, now),
-          db.prepare("DELETE FROM login_attempts WHERE at < ?1").bind(now - 86400e3),
-        ]);
-        return wrong();
-      }
+      const check = await checkPassword(db, login, password, ip, now);
+      if (check === "limited") return json({ error: "Too many tries. Wait a few minutes and try again." }, 429);
+      if (check !== "ok") return wrong();
       return signedIn(db, request, login, json);
     }
 
@@ -301,6 +311,33 @@ export async function handleAuth(request, env, url, json) {
       const login = await sessionLogin(request, db);
       if (!login) return json({ signedIn: false }, 401);
       return json({ signedIn: true, login, events: await eventsFor(db, login) });
+    }
+
+    case "GET /api/auth/account": {
+      const login = await sessionLogin(request, db);
+      if (!login) return json({ error: "sign in first" }, 401);
+      const mine = await db.prepare("SELECT 1 FROM accounts WHERE login = ?1").bind(login).first();
+      // Only email accounts can be deleted here: mobile-number logins are added by an event's owner, who can remove them
+      return json({ login, canDelete: !!mine, events: await Account.summary(db, login) });
+    }
+
+    case "POST /api/auth/delete-account": {
+      if (!sameOrigin(request)) return json({ error: "bad origin" }, 403);
+      const login = await sessionLogin(request, db);
+      if (!login) return json({ error: "sign in first" }, 401);
+      const body = await request.json().catch(() => null);
+      if (!(await db.prepare("SELECT 1 FROM accounts WHERE login = ?1").bind(login).first())) {
+        return json({ error: "This sign-in has no password to confirm with. Ask an event owner to remove you from their events." }, 400);
+      }
+      if (String(body?.confirm ?? "").trim().toLowerCase() !== login) return json({ error: "Type your email address to confirm." }, 400);
+      const password = String(body?.password ?? "");
+      if (!password || password.length > PW_MAX) return json({ error: "Enter your password." }, 401);
+      const check = await checkPassword(db, login, password, ip, now);
+      if (check === "limited") return json({ error: "Too many tries. Wait a few minutes and try again." }, 429);
+      if (check !== "ok") return json({ error: "That password isn't right." }, 401);
+      const res = await Account.remove(env, db, login);
+      if (res.status === 200) res.headers.append("set-cookie", sessionCookie(request.url, "", 0));
+      return res;
     }
 
     case "POST /api/auth/logout": {
