@@ -42,6 +42,7 @@
  *   POST /api/admin/households/import?e=    -> merge an invite-list CSV in
  *   POST /api/admin/households?e=           -> add one; PUT /api/admin/household?e=&id= edits; DELETE removes
  *   GET  /api/admin/households.csv?e=       -> download the list for printers and address labels
+ *   PUT  /api/admin/household-invite?e=&id=&f= -> {invited}: invite a household to an invite-only function, or not
  *   RSVPs (see rsvps.js): GET/POST /api/rsvp/<token> for the household's own link;
  *   GET/PUT /api/admin/rsvp-settings?e= (reply-by day, meals); GET /api/admin/rsvps.csv?e=
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
@@ -131,9 +132,12 @@ function checkAdmin(request, env) {
 
 async function listFunctions(db, event) {
   const { results } = await db
-    .prepare("SELECT id, name, starts_at, ends_at, seating FROM functions WHERE event = ?1 ORDER BY starts_at, id")
+    .prepare("SELECT id, name, starts_at, ends_at, seating, invite_only FROM functions WHERE event = ?1 ORDER BY starts_at, id")
     .bind(event).all();
-  return results.map((r) => ({ id: r.id, name: r.name, startsAt: r.starts_at, endsAt: r.ends_at ?? null, seating: !!r.seating }));
+  return results.map((r) => ({
+    id: r.id, name: r.name, startsAt: r.starts_at, endsAt: r.ends_at ?? null, seating: !!r.seating,
+    inviteOnly: !!r.invite_only,   // only households invited to it are asked about it on their RSVP
+  }));
 }
 
 /** Guest gallery closes this many days after the last function starts (open if no schedule). */
@@ -146,15 +150,15 @@ async function saveFunction(request, db, event, id) {
   const { errors, value } = parseFunctionInput(await request.json().catch(() => null));
   if (errors.length) return json({ error: errors.join("; ") }, 400);
   if (id) {
-    const r = await db.prepare("UPDATE functions SET name = ?3, starts_at = ?4, seating = ?5, ends_at = ?6 WHERE event = ?1 AND id = ?2")
-      .bind(event, id, value.name, value.startsAt, value.seating, value.endsAt).run();
+    const r = await db.prepare("UPDATE functions SET name = ?3, starts_at = ?4, seating = ?5, ends_at = ?6, invite_only = ?7 WHERE event = ?1 AND id = ?2")
+      .bind(event, id, value.name, value.startsAt, value.seating, value.endsAt, value.inviteOnly).run();
     if (!r.meta.changes) return json({ error: "function not found" }, 404);
   } else {
     const n = (await db.prepare("SELECT COUNT(*) AS n FROM functions WHERE event = ?1").bind(event).first()).n;
     if (n >= MAX_FUNCTIONS) return json({ error: `at most ${MAX_FUNCTIONS} functions` }, 400);
     await db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()).run();
-    const r = await db.prepare("INSERT INTO functions (event, name, starts_at, seating, ends_at) VALUES (?1, ?2, ?3, ?4, ?5)")
-      .bind(event, value.name, value.startsAt, value.seating, value.endsAt).run();
+    const r = await db.prepare("INSERT INTO functions (event, name, starts_at, seating, ends_at, invite_only) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+      .bind(event, value.name, value.startsAt, value.seating, value.endsAt, value.inviteOnly).run();
     id = r.meta.last_row_id;
   }
   return json({ ok: true, id, functions: await adminFunctions(db, event) });
@@ -259,7 +263,12 @@ async function adminFunctions(db, event) {
     .prepare("SELECT function_id, COUNT(*) AS n, COUNT(DISTINCT table_name) AS t FROM guests WHERE event = ?1 GROUP BY function_id")
     .bind(event).all();
   const counts = new Map(results.map((r) => [r.function_id, r]));
-  return fns.map((f) => ({ ...f, guests: counts.get(f.id)?.n ?? 0, tables: counts.get(f.id)?.t ?? 0 }));
+  // how many households are invited to each invite-only function
+  const { results: inv } = await db
+    .prepare("SELECT hf.function_id, COUNT(*) AS n FROM household_functions hf JOIN households h ON h.id = hf.household_id " +
+             "WHERE h.event = ?1 GROUP BY hf.function_id").bind(event).all();
+  const invited = new Map(inv.map((r) => [r.function_id, r.n]));
+  return fns.map((f) => ({ ...f, guests: counts.get(f.id)?.n ?? 0, tables: counts.get(f.id)?.t ?? 0, invitedHouseholds: invited.get(f.id) ?? 0 }));
 }
 
 // --------------------------------------------------------------------------- //
@@ -772,8 +781,9 @@ export default {
           case "PUT /api/admin/rsvp-settings": return Rsvps.putSettings(request, db, event);
           case "GET /api/admin/rsvps.csv": return Rsvps.exportCsv(db, event);
           case "GET /api/admin/households.csv": return Households.exportCsv(db, event);
-          case "POST /api/admin/households/import": return Households.importCsv(request, db, event);
+          case "POST /api/admin/households/import": return Households.importCsv(request, db, event, await listFunctions(db, event));
           case "POST /api/admin/households": return Households.save(request, db, event, 0);
+          case "PUT /api/admin/household-invite": return Households.setInvite(request, db, event, intParam(url.searchParams.get("id")), fn);
           case "PUT /api/admin/household":
           case "DELETE /api/admin/household": {
             const id = intParam(url.searchParams.get("id"));
@@ -807,8 +817,9 @@ export default {
             await db.batch([
               db.prepare("DELETE FROM functions WHERE event = ?1 AND id = ?2").bind(event, id),
               db.prepare("DELETE FROM guests WHERE event = ?1 AND function_id = ?2").bind(event, id),
-              // and the RSVP answers for it
+              // and the RSVP answers and invitations for it
               db.prepare("DELETE FROM rsvps WHERE function_id = ?2 AND person_id IN (SELECT id FROM people WHERE event = ?1)").bind(event, id),
+              db.prepare("DELETE FROM household_functions WHERE function_id = ?2 AND household_id IN (SELECT id FROM households WHERE event = ?1)").bind(event, id),
               // its photos go back to following the time they were taken
               db.prepare("UPDATE photos SET function_id = NULL WHERE event = ?1 AND function_id = ?2").bind(event, id),
             ]);

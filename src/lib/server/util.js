@@ -295,7 +295,7 @@ export function parseFunctionInput(body) {
     if (!Number.isFinite(endsAt) || endsAt <= t) errors.push("the end must be after the start");
     else if (endsAt - t > 48 * 3600e3) errors.push("a function can run at most 48 hours");
   }
-  return { errors, value: { name, startsAt: t, endsAt, seating: body?.seating ? 1 : 0 } };
+  return { errors, value: { name, startsAt: t, endsAt, seating: body?.seating ? 1 : 0, inviteOnly: body?.inviteOnly ? 1 : 0 } };
 }
 
 /** How long a function's photo window lasts when no end time is set. */

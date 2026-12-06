@@ -287,3 +287,11 @@ test("rsvpCsv: a row per person with an answer column per function", () => {
     "The Raos,Asha Rao,,Yes,No,Veg,,See you!,2026-11-01T00:00:00.000Z\r\n" +
     "The Raos,Sam Lee,Yes,,,,,See you!,2026-11-01T00:00:00.000Z\r\n");
 });
+
+test("askedFor: open functions for everyone, invite-only ones for invited households, a stand-in with no schedule", async () => {
+  const { askedFor } = await import("../static/shared/rsvp-text.js");
+  const fns = [{ id: 1, name: "Mehndi", inviteOnly: true }, { id: 2, name: "Wedding", inviteOnly: false }];
+  assert.deepEqual(askedFor(fns, []).map((f) => f.id), [2]);
+  assert.deepEqual(askedFor(fns, [1]).map((f) => f.id), [1, 2]);
+  assert.deepEqual(askedFor([], []).map((f) => f.id), [0]);
+});

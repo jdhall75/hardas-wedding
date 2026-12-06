@@ -37,7 +37,8 @@ const Schedule = (() => {
       li.querySelector(".when").textContent = f.endsAt
         ? `${when(f.startsAt)} until ${EventTime.format(f.endsAt, tz, sameDay(f) ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
         : when(f.startsAt);
-      li.querySelector(".seat").textContent = seatingText(f);
+      li.querySelector(".seat").textContent = seatingText(f) +
+        (f.inviteOnly ? ` · Invited households only (${plural(f.invitedHouseholds ?? 0, "household")})` : "");
       li.querySelector(".edit").addEventListener("click", () => edit(f));
       li.querySelector("input[type=file]")?.addEventListener("change", async (e) => {
         const file = e.target.files[0];
@@ -104,6 +105,7 @@ const Schedule = (() => {
     $("fn-start").value = f ? EventTime.toInput(f.startsAt, tz) : "";
     $("fn-end").value = f?.endsAt ? EventTime.toInput(f.endsAt, tz) : "";
     $("fn-seating").checked = !!f?.seating;
+    $("fn-invite-only").checked = !!f?.inviteOnly;
     syncEnd();
     if (f) { form.scrollIntoView({ block: "center" }); $("fn-name").focus(); }
   }
@@ -114,7 +116,8 @@ const Schedule = (() => {
     if (!Number.isFinite(startsAt)) return $("fn-start").reportValidity();
     const endsAt = $("fn-end").value ? EventTime.fromInput($("fn-end").value, tz) : null;
     if (checkEnd()) { $("fn-end").reportValidity(); return; }
-    const body = { name: $("fn-name").value.trim(), startsAt, endsAt, seating: $("fn-seating").checked };
+    const body = { name: $("fn-name").value.trim(), startsAt, endsAt, seating: $("fn-seating").checked,
+                   inviteOnly: $("fn-invite-only").checked };   // family only: just the households ticked for it
     const j = editing
       ? await call("PUT", "function", body, null, { id: editing })
       : await call("POST", "functions", body);

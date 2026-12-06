@@ -22,8 +22,10 @@ const Households = (() => {
   let Rsvp = null;
   import("/shared/rsvp-text.js").then((m) => { Rsvp = m; render(); }).catch(() => {});
 
-  /** What the RSVP asks about: the schedule, or one stand-in (id 0) when there's none. */
-  const asked = () => (Schedule.fns?.length ? Schedule.fns : [{ id: 0, name: "the event" }]);
+  /** What this household's RSVP asks about: Rsvp.askedFor, the same rule the server uses. */
+  const asked = (h) => (Rsvp ? Rsvp.askedFor(Schedule.fns ?? [], h.invitedTo) : []);
+  /** The family-only functions, which households are invited to one by one. */
+  const inviteOnly = () => (Schedule.fns ?? []).filter((f) => f.inviteOnly);
   const rsvpUrl = (h) => `${location.origin}/r/${h.rsvpToken}`;
   const dateText = (ms) => new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });
 
@@ -71,6 +73,7 @@ const Households = (() => {
          (h.plusOnes ? ` · may bring ${plural(h.plusOnes, "guest")}` : ""));
     if (h.email || h.phone) line([h.email, h.phone].filter(Boolean).join(" · "));
     if (addressLine(h)) line(addressLine(h));
+    if (inviteOnly().length) who.append(invites(h));
     who.append(rsvpBlock(h));
     for (const [gap, text] of [[!h.email, "No email"], [!hasAddress(h), "No mailing address"]]) {
       if (!gap) continue;
@@ -104,6 +107,42 @@ const Households = (() => {
     return li;
   }
 
+  /**
+   * A checkbox per invite-only function: ticked = this household is invited (asked about it
+   * on their RSVP). Saved as soon as it changes; unticking drops any answers they gave for it.
+   */
+  function invites(h) {
+    const box = document.createElement("fieldset");
+    box.className = "invites";
+    const legend = document.createElement("legend");
+    legend.className = "role";
+    legend.textContent = "Invited to";
+    box.append(legend);
+    for (const f of inviteOnly()) {
+      const label = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = h.invitedTo.includes(f.id);
+      cb.setAttribute("aria-describedby", `hh-h-${h.id}`);   // "Mehndi" for which household
+      cb.addEventListener("change", async () => {
+        const invited = cb.checked;
+        const answered = !invited && h.people.some((p) => f.id in p.answers);
+        const j = await call("PUT", "household-invite", { invited }, null, { id: h.id, f: f.id },
+          { onError: (t) => { cb.checked = !invited; status.textContent = t; } });
+        if (!j) return;
+        await load();             // their RSVP and the counts change too
+        await Schedule.load();    // "Invited households only (N households)" on the schedule
+        status.textContent = invited ? `${h.name} invited to ${f.name}.`
+          : `${h.name} no longer invited to ${f.name}.` + (answered ? " Their answers for it were removed." : "");
+        list.querySelector(`li[data-id="${h.id}"] .invites input[value="${f.id}"]`)?.focus();
+      });
+      cb.value = String(f.id);
+      label.append(cb, document.createTextNode(f.name));
+      box.append(label);
+    }
+    return box;
+  }
+
   /** The household's reply: who's coming to what, their note, and their RSVP link. */
   function rsvpBlock(h) {
     const box = document.createElement("span");
@@ -111,7 +150,7 @@ const Households = (() => {
     const add = (text) => { const s = document.createElement("span"); s.className = "role rsvp-line"; s.textContent = text; box.append(s); };
     if (!h.rsvpAt) add("RSVP: no reply yet");
     else {
-      const fns = asked();
+      const fns = asked(h);
       const coming = Rsvp ? h.people.filter((p) => Rsvp.isComing(p.answers)).length : 0;
       add(`RSVP ${dateText(h.rsvpAt)}: ${coming} of ${h.people.length} coming`);
       if (Rsvp) {
@@ -191,6 +230,7 @@ const Households = (() => {
       if (want === "no-address" && hasAddress(h)) return false;
       if (want === "replied" && !h.rsvpAt) return false;
       if (want === "no-reply" && h.rsvpAt) return false;
+      if (want.startsWith("fn-") && !h.invitedTo.includes(Number(want.slice(3)))) return false;
       if (!words.length) return true;
       const hay = fold([h.name, ...h.people.map((p) => p.name), h.email, h.phone, h.city, h.region, h.postal].join(" "));
       return words.every((w) => hay.includes(w));
@@ -269,7 +309,13 @@ const Households = (() => {
 
   find.addEventListener("input", render);
   show.addEventListener("change", render);
-  Schedule.onChange(() => render());        // function names in the RSVP lines
+  /** "Invited to Mehndi" filters, one per invite-only function, kept in step with the schedule. */
+  function syncFilters() {
+    for (const o of [...show.options]) if (o.value.startsWith("fn-")) o.remove();
+    for (const f of inviteOnly()) show.add(new Option(`Invited to ${f.name}`, `fn-${f.id}`));
+    if (![...show.options].some((o) => o.value === show.value)) show.value = "all";
+  }
+  Schedule.onChange(() => { syncFilters(); render(); });   // function names, invite checkboxes
   document.addEventListener("admin:event", () => { find.value = ""; show.value = "all"; msg.hidden = true; load(); });
 
   return { load };

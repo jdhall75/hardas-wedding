@@ -86,6 +86,7 @@ export const INVITE_COLUMNS = {
   postal: ["zip", "zip code", "postal code", "postcode", "post code", "zipcode"],
   country: ["country"],
   plusOnes: ["plus ones", "plus one", "plus 1", "+1", "+1s", "guests allowed extra", "extra guests"],
+  invitedTo: ["invited to", "also invited to", "functions", "events", "invite only"],
 };
 const fold = (h) => String(h).trim().toLowerCase().replace(/[_#.\-/]+/g, " ").replace(/\s+/g, " ").trim();
 const columnOf = (h) => Object.keys(INVITE_COLUMNS).find((k) => INVITE_COLUMNS[k].includes(fold(h)));
@@ -93,7 +94,8 @@ const columnOf = (h) => Object.keys(INVITE_COLUMNS).find((k) => INVITE_COLUMNS[k
 /**
  * Parse an invite list. One row per guest; rows with the same Household are one
  * household. A guest with no Household is a household of one. Contact details can be
- * on any of a household's rows: the first non-empty value wins.
+ * on any of a household's rows: the first non-empty value wins. "Invited to" lists
+ * invite-only functions by name ("Mehndi; Haldi"), returned as names in invitedTo.
  * @returns {{households: object[], errors: string[]}}  households as cleanHousehold() returns them
  */
 export function parseInviteCsv(text) {
@@ -122,8 +124,10 @@ export function parseInviteCsv(text) {
     const key = normalizeName(hhName);
     if (!key) return errors.push(`line ${line}: household '${hhName}' has no letters or digits`);
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { name: hhName, people: [], lines: [], plusOnes: "" }));
+    if (!g) groups.set(key, (g = { name: hhName, people: [], lines: [], plusOnes: "", invitedTo: new Set() }));
     g.people.push(name); g.lines.push(line);
+    // "Invited to": invite-only function names, separated by ; or , (any row of the household counts)
+    for (const f of get("invitedTo").split(/[;,]/).map(squash).filter(Boolean)) g.invitedTo.add(f);
     for (const f of [...CONTACT_FIELDS, "plusOnes"]) if (!g[f] && get(f)) g[f] = get(f);
   });
 
@@ -131,6 +135,7 @@ export function parseInviteCsv(text) {
   for (const g of groups.values()) {
     const { household, error } = cleanHousehold(g);
     if (error) { errors.push(`line ${g.lines[0]} (${g.name}): ${error}`); continue; }
+    household.invitedTo = [...g.invitedTo];   // function names; the import matches them to the schedule
     for (const [i, p] of household.people.entries()) {
       if (seen.has(p.searchKey)) {
         errors.push(`line ${g.lines[i]}: '${p.name}' is already in ${seen.get(p.searchKey)}; add a middle initial or suffix to tell them apart`);

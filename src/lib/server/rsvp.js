@@ -114,7 +114,8 @@ export function cleanRsvp(body, ctx) {
 }
 
 /**
- * One row per person: household, name, plus-one or not, an answer column per function,
+ * One row per person: household, name, plus-one or not, an answer column per function
+ * ("Not invited" where an invite-only function doesn't include their household),
  * meal, dietary, the household's note, and when they replied (ISO, UTC).
  * households: as households.list() returns them (people with answers, meal, dietary).
  */
@@ -125,7 +126,8 @@ export function rsvpCsv(households, functions) {
     for (const p of h.people) {
       rows.push([
         h.name, p.name, p.kind === "plus_one" ? "Yes" : "",
-        ...functions.map((f) => (p.answers[f.id] === 1 ? "Yes" : p.answers[f.id] === 0 ? "No" : "")),
+        ...functions.map((f) => (f.inviteOnly && !(h.invitedTo ?? []).includes(f.id) ? "Not invited"
+          : p.answers[f.id] === 1 ? "Yes" : p.answers[f.id] === 0 ? "No" : "")),
         p.meal, p.dietary, h.rsvpNote, h.rsvpAt ? new Date(h.rsvpAt).toISOString() : "",
       ]);
     }

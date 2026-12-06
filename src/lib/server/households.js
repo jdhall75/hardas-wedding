@@ -9,7 +9,7 @@
  *   DELETE /api/admin/household?e=&id=         -> remove
  *   GET    /api/admin/households.csv?e=        -> exportCsv: one row per household, for printers and labels
  */
-import { json, newGuestToken, MAX_UPLOAD_BYTES } from "./util.js";
+import { json, newGuestToken, MAX_UPLOAD_BYTES, normalizeName } from "./util.js";
 import { cleanHousehold, parseInviteCsv, householdsCsv, CONTACT_FIELDS, MAX_HOUSEHOLDS } from "./invites.js";
 
 const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -21,12 +21,15 @@ const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
  * (ms, or null before they reply), rsvpNote and rsvpToken (their link: /r/<token>).
  */
 export async function list(db, event) {
-  const [{ results: hs }, { results: ps }, { results: rs }] = await db.batch([
+  const [{ results: hs }, { results: ps }, { results: rs }, { results: inv }] = await db.batch([
     db.prepare(`SELECT id, name, ${CONTACT_FIELDS.join(", ")}, plus_ones, rsvp_token, rsvp_at, rsvp_note FROM households WHERE event = ?1`).bind(event),
     db.prepare("SELECT id, household_id, name, kind, meal, dietary FROM people WHERE event = ?1 " +
                "ORDER BY kind = 'plus_one', position, id").bind(event),
     db.prepare("SELECT r.person_id, r.function_id, r.attending FROM rsvps r JOIN people p ON p.id = r.person_id WHERE p.event = ?1").bind(event),
+    db.prepare("SELECT hf.household_id, hf.function_id FROM household_functions hf JOIN households h ON h.id = hf.household_id WHERE h.event = ?1").bind(event),
   ]);
+  const invitedTo = new Map(hs.map((h) => [h.id, []]));
+  for (const r of inv) invitedTo.get(r.household_id)?.push(r.function_id);
   const answers = new Map();
   for (const r of rs) {
     if (!answers.has(r.person_id)) answers.set(r.person_id, {});
@@ -43,6 +46,7 @@ export async function list(db, event) {
       id: h.id, name: h.name, plusOnes: h.plus_ones, people: byHousehold.get(h.id),
       ...Object.fromEntries(CONTACT_FIELDS.map((f) => [f, h[f] ?? ""])),
       rsvpToken: h.rsvp_token, rsvpAt: h.rsvp_at ?? null, rsvpNote: h.rsvp_note ?? "",
+      invitedTo: invitedTo.get(h.id),   // invite-only functions this household is invited to
     }))
     .sort((a, b) => order.compare(a.name, b.name));
 }
@@ -76,12 +80,24 @@ const dropEmpty = (db, event) =>
  * - a person already on the list moves to the household the file puts them in;
  * - nothing is removed (that's done one household at a time in the admin).
  * All in one D1 batch, so a failure leaves the list as it was.
+ * An "Invited to" column adds invitations to invite-only functions (matched by name to
+ * `functions`, the event's schedule); it never removes one.
  */
-export async function importCsv(request, db, event) {
+export async function importCsv(request, db, event, functions = []) {
   const text = await request.text();
   if (new TextEncoder().encode(text).length > MAX_UPLOAD_BYTES) return json({ error: "file too large (1 MB max)" }, 413);
   const { households, errors } = parseInviteCsv(text);
-  if (errors.length) return json({ error: "validation failed", details: errors.slice(0, 50) }, 400);
+  // "Invited to" names -> function ids (any capitalisation or accents)
+  const byName = new Map(functions.map((f) => [normalizeName(f.name), f]));
+  for (const h of households) {
+    h.invitedIds = [];
+    for (const name of h.invitedTo ?? []) {
+      const f = byName.get(normalizeName(name));
+      if (f) h.invitedIds.push(f.id);
+      else errors.push(`${h.name}: no function called '${name}' (the schedule has: ${functions.map((x) => x.name).join(", ") || "no functions yet"})`);
+    }
+  }
+  if (errors.length) return json({ error: "validation failed", details: [...new Set(errors)].slice(0, 50) }, 400);
 
   const { results } = await db.prepare("SELECT name_key FROM households WHERE event = ?1").bind(event).all();
   const existing = new Set(results.map((r) => r.name_key));
@@ -102,6 +118,9 @@ export async function importCsv(request, db, event) {
     ...households.map((h) =>
       upsertHousehold.bind(event, h.name, h.nameKey, ...CONTACT_FIELDS.map((f) => h[f]), h.plusOnes, newGuestToken(), now)),
     ...households.flatMap((h) => h.people.map((p, i) => upsertPerson(db, event, h.nameKey, p, i))),
+    ...households.flatMap((h) => h.invitedIds.map((fid) => db.prepare(
+      "INSERT OR IGNORE INTO household_functions (household_id, function_id) " +
+      "VALUES ((SELECT id FROM households WHERE event = ?1 AND name_key = ?2), ?3)").bind(event, h.nameKey, fid))),
     dropEmpty(db, event),
   ]);
   return json({
@@ -202,9 +221,36 @@ export async function remove(db, event, id) {
     db.prepare("DELETE FROM rsvps WHERE person_id IN (SELECT id FROM people WHERE event = ?1 AND household_id = ?2)").bind(event, id),
     db.prepare("DELETE FROM people WHERE event = ?1 AND household_id = ?2").bind(event, id),
     db.prepare("DELETE FROM households WHERE event = ?1 AND id = ?2").bind(event, id),
+    db.prepare("DELETE FROM household_functions WHERE household_id = ?1").bind(id),
   ]);
   if (!gone.meta.changes) return json({ error: "household not found" }, 404);
   return json({ ok: true, households: await list(db, event) });
+}
+
+/**
+ * Invite a household to an invite-only function, or take the invitation back
+ * (body {invited: true|false}). Taking it back also drops their answers for it.
+ */
+export async function setInvite(request, db, event, id, fid) {
+  const body = await request.json().catch(() => null);
+  if (typeof body?.invited !== "boolean") return json({ error: "send {invited: true or false}" }, 400);
+  const [h, f] = await Promise.all([
+    db.prepare("SELECT id FROM households WHERE event = ?1 AND id = ?2").bind(event, id).first(),
+    db.prepare("SELECT id, invite_only FROM functions WHERE event = ?1 AND id = ?2").bind(event, fid).first(),
+  ]);
+  if (!h) return json({ error: "household not found" }, 404);
+  if (!f) return json({ error: "function not found" }, 404);
+  if (body.invited) {
+    await db.prepare("INSERT OR IGNORE INTO household_functions (household_id, function_id) VALUES (?1, ?2)").bind(id, fid).run();
+  } else {
+    await db.batch([
+      db.prepare("DELETE FROM household_functions WHERE household_id = ?1 AND function_id = ?2").bind(id, fid),
+      // answers to an invite-only function they're no longer invited to would only confuse the counts
+      ...(f.invite_only ? [db.prepare("DELETE FROM rsvps WHERE function_id = ?2 AND person_id IN (SELECT id FROM people WHERE household_id = ?1)").bind(id, fid)] : []),
+    ]);
+  }
+  const { results } = await db.prepare("SELECT function_id FROM household_functions WHERE household_id = ?1").bind(id).all();
+  return json({ ok: true, invitedTo: results.map((r) => r.function_id) });
 }
 
 /** The address list as a CSV download (opens in Excel / Numbers / a label maker). */

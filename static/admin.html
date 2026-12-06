@@ -109,7 +109,7 @@
     .gl-add form { margin-top: .75rem; }
     .guest-fields textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem .75rem; }
     .guest-fields select { width: 100%; }
-    .hh-filter { margin-top: 1rem; grid-template-columns: minmax(0, 1fr) auto; }
+    .hh-filter { margin-top: 1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     /* what's missing for a household, so gaps stand out before invitations go out */
     .guest-list .missing { display: inline-block; margin: .3rem .4rem 0 0; padding: 0 .45rem; font-size: .85rem;
                            border: 1px solid #8a2c2c; color: #8a2c2c; }
@@ -124,6 +124,12 @@
     /* each household's reply on its card */
     .guest-list .rsvp { margin-top: .35rem; }
     .guest-list .rsvp-line { font-size: .92rem; display: block; }
+    /* which invite-only functions a household is invited to: one checkbox per function */
+    .guest-list .invites { display: flex; flex-wrap: wrap; gap: .2rem 1rem; margin-top: .35rem; padding: 0; border: 0;
+                           font-size: .92rem; font-weight: 400; }
+    .guest-list .invites legend { padding: 0; margin-bottom: .1rem; }
+    .guest-list .invites label { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.25rem; }
+    .guest-list .invites input { width: 1.15rem; height: 1.15rem; margin: 0; }
     .guest-list .rsvp-links { display: flex; gap: 1rem; margin-top: .3rem; font-size: .92rem; font-weight: 400; }
     .guest-list .rsvp-links a, .guest-list .rsvp-links button { color: var(--forest); text-decoration: underline; text-underline-offset: 3px;
       background: none; border: 0; padding: .25rem 0; font: inherit; cursor: pointer; flex: none; min-height: 0; }
@@ -264,7 +270,7 @@
         <div><label class="caps" for="hh-file">Import a list (CSV)</label>
           <p class="hint" id="hh-file-hint">One row per guest. Columns: <b>Guest</b> (or First Name and Last Name),
             <b>Household</b>, <b>Email</b>, <b>Phone</b>, <b>Address</b>, <b>Address 2</b>, <b>City</b>, <b>State</b>,
-            <b>ZIP</b>, <b>Country</b>, <b>Plus-ones</b>. Guests with the same Household share an invitation.
+            <b>ZIP</b>, <b>Country</b>, <b>Plus-ones</b>, <b>Invited to</b> (family-only functions, separated by <b>;</b>). Guests with the same Household share an invitation.
             Importing again adds and updates; it never removes anyone.</p>
           <input id="hh-file" type="file" accept=".csv,text/csv" aria-describedby="hh-file-hint"></div>
         <button type="submit">Import</button>
@@ -408,6 +414,9 @@
             <p id="fn-end-hint" class="hint">Leave blank for 6 hours. Photos taken between functions go to Unsorted, where you can move them into an album.</p></div>
           <div class="switch-row"><input id="fn-seating" type="checkbox" role="switch">
             <label for="fn-seating">Guests have assigned seats</label></div>
+          <div class="switch-row"><input id="fn-invite-only" type="checkbox" role="switch" aria-describedby="fn-invite-only-hint">
+            <label for="fn-invite-only">Invited households only</label></div>
+          <p id="fn-invite-only-hint" class="hint">For a family-only function. Only the households you tick on the invite list are asked about it.</p>
           <div class="row">
             <button id="fn-cancel" type="button" class="ghost" hidden>Cancel</button>
             <button id="fn-save" type="submit">Add function</button>

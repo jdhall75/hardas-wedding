@@ -44,13 +44,17 @@
     const body = table.createTBody();
     for (const f of asked()) {
       let yes = 0, no = 0, none = 0;
-      for (const p of people) {
-        const v = p.answers[f.id];
-        if (v === 1) yes++; else if (v === 0) no++; else none++;
+      // only households asked about this function (family-only ones: just those invited)
+      for (const h of households) {
+        if (!Rsvp.askedFor(Schedule.fns ?? [], h.invitedTo).some((x) => x.id === f.id)) continue;
+        for (const p of h.people) {
+          const v = p.answers[f.id];
+          if (v === 1) yes++; else if (v === 0) no++; else none++;
+        }
       }
       const row = body.insertRow();
       const th = document.createElement("th");
-      th.scope = "row"; th.textContent = f.name;
+      th.scope = "row"; th.textContent = f.name + (f.inviteOnly ? " (invited only)" : "");
       row.append(th);
       for (const n of [yes, no, none]) row.insertCell().textContent = String(n);
     }

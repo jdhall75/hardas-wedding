@@ -921,3 +921,64 @@ test("RSVP: a household answers at its own link; hosts see answers, set meals an
   assert.equal(r.status, 403);
   assert.equal((await r.json()).closed, true);
 });
+
+test("invite-only functions: only invited households are asked; import, toggle, counts and CSV follow", async () => {
+  const E = "family-only";
+  const mehndi = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Mehndi", startsAt: Date.now() + 86400e3, inviteOnly: true })).json()).id;
+  const wedding = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Wedding", startsAt: Date.now() + 2 * 86400e3 })).json()).id;
+  let fns = (await (await req(`/api/admin/functions?e=${E}`, { headers: AUTH })).json()).functions;
+  assert.deepEqual(fns.map((f) => [f.name, f.inviteOnly]), [["Mehndi", true], ["Wedding", false]]);
+
+  // Import: "Invited to" by name, any case; an unknown name is refused with the schedule's names
+  const imp = (csv) => req(`/api/admin/households/import?e=${E}`, { method: "POST", headers: { ...AUTH, "content-type": "text/csv" }, body: csv });
+  let r = await imp("Guest,Household,Invited to\nA B,Family,haldi\n");
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).details[0], /no function called 'haldi'.*Mehndi, Wedding/);
+  r = await imp("Guest,Household,Invited to\nAsha Rao,Family,mehndi\nVikram Rao,Family,\nJen Park,Friend,\n");
+  assert.equal(r.status, 200);
+  let hh = (await r.json()).households;
+  const fam = hh.find((h) => h.name === "Family"), friend = hh.find((h) => h.name === "Friend");
+  assert.deepEqual(fam.invitedTo, [mehndi]);
+  assert.deepEqual(friend.invitedTo, []);
+
+  // Each household's RSVP asks only what they're invited to
+  const asks = async (h) => (await (await req(`/api/rsvp/${h.rsvpToken}`)).json()).functions.map((f) => f.name);
+  assert.deepEqual(await asks(fam), ["Mehndi", "Wedding"]);
+  assert.deepEqual(await asks(friend), ["Wedding"]);
+  // ...and an answer for a function they weren't asked about isn't saved
+  const st = await (await req(`/api/rsvp/${friend.rsvpToken}`)).json();
+  r = await req(`/api/rsvp/${friend.rsvpToken}`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ people: [{ id: st.people[0].id, attending: { [mehndi]: true, [wedding]: true } }] }) });
+  assert.equal(r.status, 200);
+  assert.deepEqual(Object.keys((await r.json()).people[0].attending), [String(wedding)]);
+
+  // Hosts invite and un-invite one household at a time
+  r = await jsonReq(`/api/admin/household-invite?e=${E}&id=${friend.id}&f=${mehndi}`, "PUT", { invited: true });
+  assert.deepEqual((await r.json()).invitedTo, [mehndi]);
+  assert.deepEqual(await asks(friend), ["Mehndi", "Wedding"]);
+  await req(`/api/rsvp/${friend.rsvpToken}`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ people: [{ id: st.people[0].id, attending: { [mehndi]: true, [wedding]: true } }] }) });
+  r = await jsonReq(`/api/admin/household-invite?e=${E}&id=${friend.id}&f=${mehndi}`, "PUT", { invited: false });
+  assert.deepEqual((await r.json()).invitedTo, []);
+  let s = await (await req(`/api/rsvp/${friend.rsvpToken}`)).json();
+  assert.deepEqual(Object.keys(s.people[0].attending), [String(wedding)]);     // their Mehndi answer went with the invitation
+  assert.equal((await jsonReq(`/api/admin/household-invite?e=${E}&id=${friend.id}&f=999`, "PUT", { invited: true })).status, 404);
+  assert.equal((await jsonReq(`/api/admin/household-invite?e=${E}&id=${friend.id}&f=${mehndi}`, "PUT", { invited: "yes" })).status, 400);
+  assert.equal((await jsonReq(`/api/admin/household-invite?e=other&id=${friend.id}&f=${mehndi}`, "PUT", { invited: true })).status, 404);
+
+  // The schedule shows how many households are invited; the CSV says "Not invited"
+  fns = (await (await req(`/api/admin/functions?e=${E}`, { headers: AUTH })).json()).functions;
+  assert.equal(fns.find((f) => f.id === mehndi).invitedHouseholds, 1);
+  const rows = (await (await req(`/api/admin/rsvps.csv?e=${E}`, { headers: AUTH })).text()).trim().split("\r\n");
+  assert.equal(rows[0], "Household,Guest,Plus-one,Mehndi,Wedding,Meal,Dietary,Note,Replied");
+  assert.ok(rows.some((x) => x.startsWith("Friend,Jen Park,,Not invited,Yes,")), rows.join("\n"));
+  assert.ok(rows.some((x) => x.startsWith("Family,Asha Rao,,,,")), rows.join("\n"));
+
+  // Turning invite-only off asks everyone; deleting the function drops its invitations
+  const mf = fns.find((f) => f.id === mehndi);
+  await jsonReq(`/api/admin/function?e=${E}&id=${mehndi}`, "PUT", { name: mf.name, startsAt: mf.startsAt, inviteOnly: false });
+  assert.deepEqual(await asks(friend), ["Mehndi", "Wedding"]);
+  await req(`/api/admin/function?e=${E}&id=${mehndi}`, { method: "DELETE", headers: AUTH });
+  hh = (await (await req(`/api/admin/households?e=${E}`, { headers: AUTH })).json()).households;
+  assert.deepEqual(hh.find((h) => h.name === "Family").invitedTo, []);
+});

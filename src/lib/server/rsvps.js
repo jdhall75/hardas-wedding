@@ -13,16 +13,24 @@
 import { json, newGuestToken } from "./util.js";
 import { cleanRsvp, cleanRsvpSettings, rsvpClosed, rsvpCsv } from "./rsvp.js";
 import { list as listHouseholds } from "./households.js";
+import { askedFor } from "#shared/rsvp-text.js";   // the one rule for who's asked about what
 
 export const TOKEN_RE = /^[a-z0-9]{20}$/;
 
-/** The event's functions as the RSVP asks about them; one stand-in when there's no schedule. */
-async function askedAbout(db, event) {
-  const { results } = await db
-    .prepare("SELECT id, name, starts_at, ends_at FROM functions WHERE event = ?1 ORDER BY starts_at, id").bind(event).all();
-  return results.length
-    ? results.map((f) => ({ id: f.id, name: f.name, startsAt: f.starts_at, endsAt: f.ends_at ?? null }))
-    : [{ id: 0, name: "the event", startsAt: null, endsAt: null }];
+/**
+ * What the RSVP asks about. With a household id: the functions that household is asked
+ * about (askedFor: open ones plus the invite-only ones it's invited to). Without one: all
+ * of them (the hosts' CSV). One stand-in {id: 0, "the event"} when there's no schedule.
+ */
+async function askedAbout(db, event, householdId = null) {
+  const { results } = await db.prepare(
+    "SELECT f.id, f.name, f.starts_at, f.ends_at, f.invite_only, hf.household_id AS invited FROM functions f " +
+    "LEFT JOIN household_functions hf ON hf.function_id = f.id AND hf.household_id = ?2 " +
+    "WHERE f.event = ?1 ORDER BY f.starts_at, f.id",
+  ).bind(event, householdId ?? -1).all();
+  const fns = results.map((f) => ({ id: f.id, name: f.name, startsAt: f.starts_at, endsAt: f.ends_at ?? null, inviteOnly: !!f.invite_only }));
+  if (householdId == null) return askedFor(fns, fns.map((f) => f.id));
+  return askedFor(fns, results.filter((f) => f.invited != null).map((f) => f.id));
 }
 
 const parseMeals = (text) => { try { const m = JSON.parse(text ?? "[]"); return Array.isArray(m) ? m : []; } catch { return []; } };
@@ -39,7 +47,7 @@ const householdFor = (db, token) => (TOKEN_RE.test(token) ? loadHousehold(db, "r
 /** What the RSVP page shows: the event, who's invited, what's asked, and the answers so far. */
 async function state(db, h) {
   const [functions, { results: ps }, { results: rs }] = await Promise.all([
-    askedAbout(db, h.event),
+    askedAbout(db, h.event, h.id),
     db.prepare("SELECT id, name, kind, meal, dietary FROM people WHERE household_id = ?1 ORDER BY kind = 'plus_one', position, id")
       .bind(h.id).all(),
     db.prepare("SELECT r.person_id, r.function_id, r.attending FROM rsvps r JOIN people p ON p.id = r.person_id WHERE p.household_id = ?1")
@@ -75,7 +83,7 @@ async function reply(request, db, h) {
     return json({ error: "Replies closed after the reply-by date. Please contact the hosts directly.", closed: true }, 403);
   }
   const [functions, { results: ps }] = await Promise.all([
-    askedAbout(db, h.event),
+    askedAbout(db, h.event, h.id),
     db.prepare("SELECT id, name, kind, search_key FROM people WHERE household_id = ?1 ORDER BY position, id").bind(h.id).all(),
   ]);
   const invited = ps.filter((p) => p.kind !== "plus_one");

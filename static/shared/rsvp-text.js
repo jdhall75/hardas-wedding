@@ -29,3 +29,14 @@ export function answerText(attending, functions) {
 
 /** Is this person coming to anything? (meals and dietary needs only matter then) */
 export const isComing = (attending) => Object.values(attending ?? {}).some((v) => v === true || v === 1);
+
+/**
+ * The functions one household is asked about on its RSVP: every function open to all,
+ * plus the invite-only ones it's invited to. With no schedule at all, the one stand-in
+ * question {id: 0, name: "the event"}. The server (rsvps.js) and the admin use this same rule.
+ * functions: [{id, name, inviteOnly}], invitedTo: [functionId, …]
+ */
+export function askedFor(functions, invitedTo = []) {
+  if (!functions.length) return [{ id: 0, name: "the event", startsAt: null, endsAt: null }];
+  return functions.filter((f) => !f.inviteOnly || invitedTo.includes(f.id));
+}
