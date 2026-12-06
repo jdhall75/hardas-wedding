@@ -4,12 +4,11 @@
 //   GET /api/admin/seating?e=&f=   -> the plan for one function (f = its id; 0 when the event has no schedule)
 //   PUT /api/admin/seating?e=&f=   {tableSize?, tables?: {add, remove, resize}, assign?: [...]} -> the plan, after
 //
-// Tables are rows in seating_tables (name + size). A seat is a row in `guests`, the list guests
-// search: table_name + seat "3" (seat number = slot). Placing someone from the plan sets
-// guests.person_id; rows without it came from a CSV or "Manage guests" and fill seats too.
-// A guest already on the list by name is taken over rather than duplicated. A table can't be
-// overfilled, and changing an RSVP to "no" doesn't remove a seat by itself: the plan lists those
-// people so the hosts decide.
+// Tables are rows in seating_tables (name + size). There is one guest list (`people`); a seat is
+// a fact about a person for this function (the `seats` table: table_name + seat "3" = slot 3),
+// which the plan, "Manage guests", a CSV upload and the guest search all read and write alike.
+// A table can't be overfilled, and changing an RSVP to "no" doesn't remove a seat by itself: the
+// plan lists those people so the hosts decide.
 import { json, GUEST_LIMITS, normalizeName } from "./util.js";
 import { nextTableName } from "#shared/plan-text.js";
 
@@ -31,13 +30,16 @@ async function functionRow(db, event, fn) {
 const slotOf = (seat, size) => (/^\d{1,3}$/.test(seat ?? "") && Number(seat) >= 1 && Number(seat) <= size ? Number(seat) : 0);
 
 /**
- * The function's tables and everyone seated. Tables that exist only as names on the guest list
+ * The function's tables and everyone seated. Tables that exist only as names on a seat
  * (a CSV upload) are adopted: each becomes a table sized to fit who's there, or the default size.
  */
 async function load(db, event, fn, f) {
   let [{ results: tables }, { results: guests }] = await db.batch([
     db.prepare("SELECT id, name, name_key, size FROM seating_tables WHERE event = ?1 AND function_id = ?2 ORDER BY id").bind(event, fn),
-    db.prepare("SELECT id, person_id, search_key, display_name, table_name, seat, party FROM guests WHERE event = ?1 AND function_id = ?2").bind(event, fn),
+    db.prepare(
+      "SELECT s.person_id, p.name AS display_name, s.table_name, s.seat, h.name AS party FROM seats s " +
+      "JOIN people p ON p.id = s.person_id JOIN households h ON h.id = p.household_id WHERE s.event = ?1 AND s.function_id = ?2",
+    ).bind(event, fn),
   ]);
   const known = new Set(tables.map((t) => t.name_key));
   const adopt = new Map();
@@ -67,14 +69,15 @@ export async function get(db, event, fn) {
     db.prepare(
       "SELECT p.id, p.name, p.kind, h.id AS hid, h.name AS household, g.table_name, g.seat " +
       "FROM rsvps r JOIN people p ON p.id = r.person_id JOIN households h ON h.id = p.household_id " +
-      "LEFT JOIN guests g ON g.event = p.event AND g.function_id = r.function_id AND (g.person_id = p.id OR g.search_key = p.search_key) " +
+      "LEFT JOIN seats g ON g.person_id = p.id AND g.function_id = r.function_id " +
       "WHERE p.event = ?1 AND r.function_id = ?2 AND r.attending = 1 ORDER BY h.name COLLATE NOCASE, p.position, p.id",
     ).bind(event, fn),
-    // seated people who are no longer coming
+    // seated people who have since said they're not coming (people with no answer at all, such as
+    // those from an uploaded list, are left alone)
     db.prepare(
-      "SELECT g.person_id AS id, g.display_name AS name, g.table_name FROM guests g " +
-      "WHERE g.event = ?1 AND g.function_id = ?2 AND g.person_id IS NOT NULL AND NOT EXISTS " +
-      "(SELECT 1 FROM rsvps r WHERE r.person_id = g.person_id AND r.function_id = ?2 AND r.attending = 1) ORDER BY g.table_name, g.display_name",
+      "SELECT g.person_id AS id, p.name, g.table_name FROM seats g JOIN people p ON p.id = g.person_id " +
+      "WHERE g.event = ?1 AND g.function_id = ?2 AND EXISTS " +
+      "(SELECT 1 FROM rsvps r WHERE r.person_id = g.person_id AND r.function_id = ?2 AND r.attending = 0) ORDER BY g.table_name, p.name",
     ).bind(event, fn),
     // invited people with no answer yet (asked: an open function, or one they're invited to)
     db.prepare(
@@ -91,7 +94,7 @@ export async function get(db, event, fn) {
     const slots = Array.from({ length: t.size }, () => null);
     const extra = [];
     for (const g of here) {
-      const who = { guestId: g.id, personId: g.person_id ?? null, name: g.display_name, party: g.party || "" };
+      const who = { personId: g.person_id, name: g.display_name, party: g.party || "" };
       const n = slotOf(g.seat, t.size);
       if (n && !slots[n - 1]) slots[n - 1] = who; else extra.push({ ...who, seat: g.seat || "" });
     }
@@ -194,9 +197,9 @@ export async function put(request, db, event, fn) {
        FROM people p JOIN households h ON h.id = p.household_id WHERE p.event = ?1 AND p.id IN (${ids.map(() => "?").join(",")})`,
     ).bind(event, fn, ...ids).all();
     const people = new Map(results.map((p) => [p.id, p]));
-    // Who sits where now: by link, or (a CSV list) by the same name, which a placement takes over
-    const byName = new Map(guests.map((g) => [g.search_key, g]));
-    const seatOf = new Map(results.flatMap((p) => { const g = byName.get(p.search_key); return g ? [[p.id, g]] : []; }));
+    // Who sits where now
+    const byPerson = new Map(guests.map((g) => [g.person_id, g]));
+    const seatOf = new Map(results.flatMap((p) => { const g = byPerson.get(p.id); return g ? [[p.id, g]] : []; }));
     const whoIn = new Map(guests.map((g) => [`${normalizeName(g.table_name)}#${slotOf(g.seat, 999)}`, g.display_name]));
 
     for (const a of assign) {
@@ -212,7 +215,7 @@ export async function put(request, db, event, fn) {
       }
       const want = String(a.table ?? "").trim();
       if (!want) {   // no table: take the seat away
-        stmts.push(db.prepare("DELETE FROM guests WHERE event = ?1 AND function_id = ?2 AND person_id = ?3").bind(event, fn, p.id));
+        stmts.push(db.prepare("DELETE FROM seats WHERE event = ?1 AND function_id = ?2 AND person_id = ?3").bind(event, fn, p.id));
         continue;
       }
       if (!p.coming) return json({ error: `${p.name} hasn't said they're coming to ${f.name}.` }, 400);
@@ -231,10 +234,9 @@ export async function put(request, db, event, fn) {
       }
       taken.get(k).add(n); count.set(k, count.get(k) + 1); whoIn.set(`${k}#${n}`, p.name);
       stmts.push(db.prepare(
-        "INSERT INTO guests (event, function_id, display_name, search_key, table_name, seat, party, person_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) " +
-        "ON CONFLICT (event, function_id, search_key) DO UPDATE SET display_name = excluded.display_name, table_name = excluded.table_name, " +
-        "seat = excluded.seat, party = excluded.party, person_id = excluded.person_id",
-      ).bind(event, fn, p.name, p.search_key, tb.name, String(n), p.household, p.id));
+        "INSERT INTO seats (person_id, event, function_id, table_name, seat) VALUES (?1, ?2, ?3, ?4, ?5) " +
+        "ON CONFLICT (person_id, function_id) DO UPDATE SET table_name = excluded.table_name, seat = excluded.seat",
+      ).bind(p.id, event, fn, tb.name, String(n)));
     }
   }
   if (stmts.length) await db.batch(stmts);

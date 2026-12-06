@@ -6,7 +6,7 @@
  *
  *   GET  /api/event?e=                      -> the schedule of functions + whether the gallery is open
  *   GET  /api/search?e=&q=&f=<function>     -> autocomplete suggestions (f: function id; 0 = the single list)
- *   GET  /api/guest/<id>?e=                 -> one guest's seating + tablemates
+ *   GET  /api/guest/<id>?e=&f=              -> one guest's seat + tablemates (id = the person on the guest list)
  *   GET  /api/names?e=&q=                   -> matching names from every list (photo credit autocomplete)
  *   POST /api/photos?e=                     -> upload a photo: raw JPEG body, or multipart {photo, thumb}
  *                                              headers: x-taken-at, x-uploader, x-camera, x-private
@@ -30,13 +30,14 @@
  *   POST /api/admin/team?e=                 -> owners: add {login: mobile number, role: owner|admin}
  *   DELETE /api/admin/team?e=&login=        -> owners: remove (an event keeps at least one owner)
  *
- *   POST /api/admin/upload?e=&f=[&headers=0] -> replace one function's guest list from CSV (Guest, Table[, Seat][, Party])
+ *   POST /api/admin/upload?e=&f=[&headers=0] -> replace one function's seating from CSV (Guest, Table[, Seat][, Party]);
+ *                                              names not yet on the guest list are added to it (see seats.js)
  *                                              (f=0, the main list, is used by seated functions without their own)
  *   GET  /api/admin/stats?e=&f=             -> counts + current guest_url
- *   GET  /api/admin/guests?e=&f=            -> one function's list, sorted by table then name
- *   POST /api/admin/guests?e=&f=            -> add one guest {name, table, seat?, party?}
- *   PUT  /api/admin/guest?e=&id=            -> edit one guest (same body)
- *   DELETE /api/admin/guest?e=&id=          -> remove one guest
+ *   GET  /api/admin/guests?e=&f=            -> who's seated for one function, sorted by table then name
+ *   POST /api/admin/guests?e=&f=            -> seat one guest {name, table, seat?, party?} (new names join the guest list)
+ *   PUT  /api/admin/guest?e=&id=&f=         -> edit one guest (same body): their name and party, and seat for f
+ *   DELETE /api/admin/guest?e=&id=&f=       -> take one guest off a list (they stay on the guest list)
  *   Invite list (households with email and mailing address; see households.js):
  *   GET  /api/admin/households?e=           -> every household and its people
  *   POST /api/admin/households/import?e=    -> merge an invite-list CSV in
@@ -68,8 +69,8 @@
  */
 
 import {
-  MIN_QUERY_LEN, MAX_QUERY_TOKENS, MAX_UPLOAD_BYTES, GUEST_PATH_RE,
-  normalizeName, normalizeEvent, parseGuestCsv, guestRow, buildSearchSql,
+  MAX_UPLOAD_BYTES, GUEST_PATH_RE,
+  normalizeEvent, parseGuestCsv,
   newGuestToken, safeEqual, guestUrl,
   MAX_PHOTO_BYTES, PHOTO_PAGE_SIZE, isJpeg, photoKey, cleanUploader, isEventPhotoKey, buildManifest,
   MAX_FUNCTIONS, GALLERY_OPEN_DAYS, parseFunctionInput, functionRange, functionWindow, functionTaken, thumbKeyFor,
@@ -80,6 +81,7 @@ import * as Rsvps from "./rsvps.js";
 import * as Mailer from "./mailer.js";
 import * as Theme from "./theme.js";
 import * as Plan from "./plan.js";
+import * as Seats from "./seats.js";
 import * as TimelineConfig from "./timeline-config.js";
 import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeAccount, eventsFor } from "./auth.js";
 
@@ -185,7 +187,7 @@ async function eventFree(db, raw) {
   if (!event || event.length < 3) return { event, available: false, reason: "Use 3 or more letters, numbers or dashes." };
   if (RESERVED_EVENTS.has(event)) return { event, available: false, reason: "That one's reserved. Try another." };
   const used = await db.prepare(
-    "SELECT 1 FROM events WHERE event = ?1 UNION SELECT 1 FROM admins WHERE event = ?1 UNION SELECT 1 FROM guests WHERE event = ?1 LIMIT 1",
+    "SELECT 1 FROM events WHERE event = ?1 UNION SELECT 1 FROM admins WHERE event = ?1 UNION SELECT 1 FROM people WHERE event = ?1 LIMIT 1",
   ).bind(event).first();
   return used ? { event, available: false, reason: "That web address is taken." } : { event, available: true };
 }
@@ -267,10 +269,7 @@ async function setTimeZone(request, db, event) {
 
 async function adminFunctions(db, event) {
   const fns = await listFunctions(db, event);
-  const { results } = await db
-    .prepare("SELECT function_id, COUNT(*) AS n, COUNT(DISTINCT table_name) AS t FROM guests WHERE event = ?1 GROUP BY function_id")
-    .bind(event).all();
-  const counts = new Map(results.map((r) => [r.function_id, r]));
+  const counts = await Seats.countsByFunction(db, event);
   // how many households are invited to each invite-only function
   const { results: inv } = await db
     .prepare("SELECT hf.function_id, COUNT(*) AS n FROM household_functions hf JOIN households h ON h.id = hf.household_id " +
@@ -282,43 +281,6 @@ async function adminFunctions(db, event) {
 // --------------------------------------------------------------------------- //
 // Seating
 // --------------------------------------------------------------------------- //
-
-async function search(db, event, fn, query) {
-  const q = normalizeName(query);
-  if (q.replaceAll(" ", "").length < MIN_QUERY_LEN) return [];
-  // A seated function without its own chart uses the main list (function 0)
-  if (fn && !(await db.prepare("SELECT 1 FROM guests WHERE event = ?1 AND function_id = ?2 LIMIT 1").bind(event, fn).first())) fn = 0;
-  const { sql, params } = buildSearchSql(q.split(" ").slice(0, MAX_QUERY_TOKENS));
-  const { results } = await db.prepare(sql).bind(event, fn, ...params).all();
-  return results.map((r) => ({ id: r.id, name: r.display_name, table: r.table_name }));
-}
-
-/** Names only, from every seating list (for "who took this photo"), each person once. */
-async function names(db, event, query) {
-  const q = normalizeName(query);
-  if (q.replaceAll(" ", "").length < MIN_QUERY_LEN) return [];
-  const { sql, params } = buildSearchSql(q.split(" ").slice(0, MAX_QUERY_TOKENS), { allLists: true, limit: 40 });
-  const { results } = await db.prepare(sql).bind(event, 0, ...params).all();
-  return [...new Set(results.map((r) => r.display_name))].slice(0, 8);
-}
-
-async function getGuest(db, event, id) {
-  const row = await db
-    .prepare("SELECT id, function_id, display_name, table_name, seat, party FROM guests WHERE event = ?1 AND id = ?2")
-    .bind(event, id).first();
-  if (!row) return null;
-  const { results: mates } = await db
-    .prepare("SELECT display_name FROM guests WHERE event = ?1 AND function_id = ?2 AND table_name = ?3 AND id != ?4 ORDER BY display_name")
-    .bind(event, row.function_id, row.table_name, id).all();
-  return {
-    id: row.id,
-    name: row.display_name,
-    table: row.table_name,
-    seat: row.seat || null,
-    party: row.party || null,
-    tablemates: mates.map((m) => m.display_name),
-  };
-}
 
 async function upload(request, db, event, fn, origin) {
   if (fn) {
@@ -334,14 +296,9 @@ async function upload(request, db, event, fn, origin) {
   const { rows, errors } = parseGuestCsv(text, { hasHeader });
   if (errors.length) return json({ error: "validation failed", details: errors }, 400);
 
-  const insert = db.prepare(
-    "INSERT INTO guests (event, function_id, display_name, search_key, table_name, seat, party) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)");
-  // One D1 batch = one transaction: a failed upload leaves the old list intact.
-  await db.batch([
-    db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()),
-    db.prepare("DELETE FROM guests WHERE event = ?1 AND function_id = ?2").bind(event, fn),
-    ...rows.map((r) => insert.bind(event, fn, r.displayName, r.searchKey, r.tableName, r.seat, r.party)),
-  ]);
+  // One D1 batch = one transaction: a failed upload leaves the old list intact. The file's seats
+  // replace this function's seats; new names join the master guest list (see seats.js).
+  await db.batch(Seats.replaceList(db, event, fn, rows));
 
   return json({
     event,
@@ -352,78 +309,10 @@ async function upload(request, db, event, fn, origin) {
   });
 }
 
-// ---- One guest at a time (admin "Manage guests") ---------------------------------
-
-/** Every guest on one list, for the admin editor. Tables sort naturally: "Table 2" before "Table 10". */
-async function listGuests(db, event, fn) {
-  const { results } = await db
-    .prepare("SELECT id, display_name, table_name, seat, party FROM guests WHERE event = ?1 AND function_id = ?2")
-    .bind(event, fn).all();
-  const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-  return results
-    .map((r) => ({ id: r.id, name: r.display_name, table: r.table_name, seat: r.seat || "", party: r.party || "" }))
-    .sort((a, b) => order.compare(a.table, b.table) || order.compare(a.name, b.name));
-}
-
-/** D1 reports a broken UNIQUE (event, function_id, search_key) as an error message, not a code. */
-const isDuplicate = (err) => /UNIQUE constraint failed/i.test(String(err?.message ?? err));
-
-/**
- * Add a guest to a list (id = 0) or change one (id > 0). Uses guestRow(), the same
- * checks as a CSV upload. A name already on that list is refused with 409.
- */
-async function saveGuest(request, db, event, fn, id) {
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") return json({ error: "send {name, table, seat, party}" }, 400);
-  const { row, error } = guestRow(body);
-  if (error) return json({ error }, 400);
-
-  if (id) {
-    // Editing: the guest keeps its list, so look up which one it's on
-    const old = await db.prepare("SELECT function_id FROM guests WHERE event = ?1 AND id = ?2").bind(event, id).first();
-    if (!old) return json({ error: "guest not found (the list may have been replaced)" }, 404);
-    fn = old.function_id;
-  } else if (fn) {
-    const f = await db.prepare("SELECT id FROM functions WHERE event = ?1 AND id = ?2").bind(event, fn).first();
-    if (!f) return json({ error: "function not found" }, 404);
-  }
-
-  try {
-    if (id) {
-      await db.prepare("UPDATE guests SET display_name = ?3, search_key = ?4, table_name = ?5, seat = ?6, party = ?7 " +
-                       "WHERE event = ?1 AND id = ?2")
-        .bind(event, id, row.displayName, row.searchKey, row.tableName, row.seat, row.party).run();
-    } else {
-      const [, ins] = await db.batch([
-        // the first guest added by hand also creates the event's guest link, as an upload does
-        db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()),
-        db.prepare("INSERT INTO guests (event, function_id, display_name, search_key, table_name, seat, party) " +
-                   "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
-          .bind(event, fn, row.displayName, row.searchKey, row.tableName, row.seat, row.party),
-      ]);
-      id = ins.meta.last_row_id;
-    }
-  } catch (err) {
-    if (isDuplicate(err)) {
-      return json({ error: `'${row.displayName}' is already on this list. Add a middle initial or suffix to tell them apart.` }, 409);
-    }
-    throw err;
-  }
-  return json({ ok: true, id, guests: await listGuests(db, event, fn) });
-}
-
 async function stats(db, event, fn, origin) {
-  const row = await db
-    .prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT table_name) AS t FROM guests WHERE event = ?1 AND function_id = ?2")
-    .bind(event, fn).first();
+  const { count, tables } = await Seats.stats(db, event, fn);
   const token = await getToken(db, event);
-  return {
-    event,
-    function: fn,
-    count: row?.n ?? 0,
-    tables: row?.t ?? 0,
-    guest_url: token ? guestUrl(origin, event, token) : null,
-  };
+  return { event, function: fn, count, tables, guest_url: token ? guestUrl(origin, event, token) : null };
 }
 
 async function rotateToken(db, event) {
@@ -732,9 +621,9 @@ export default {
             return json({ functions: fns, galleryOpen: galleryOpen(fns), now: Date.now(), ...info });
           }
           case "GET /api/search":
-            return json({ results: await search(db, event, intParam(url.searchParams.get("f")), url.searchParams.get("q") ?? "") });
+            return json({ results: await Seats.search(db, event, intParam(url.searchParams.get("f")), url.searchParams.get("q") ?? "") });
           case "GET /api/names":
-            return json({ names: await names(db, event, url.searchParams.get("q") ?? "") });
+            return json({ names: await Seats.names(db, event, url.searchParams.get("q") ?? "") });
           case "POST /api/photos":
             return uploadPhoto(request, env, event);
           case "POST /api/log":
@@ -744,7 +633,7 @@ export default {
           case "GET /api/img":
             return guestImage(env, event, url);
         }
-        const guest = await getGuest(db, event, Number(guestMatch[1]));
+        const guest = await Seats.getGuest(db, event, Number(guestMatch[1]), intParam(url.searchParams.get("f")));
         return guest ? json(guest) : json({ error: "guest not found" }, 404);
       }
 
@@ -811,17 +700,14 @@ export default {
             if (!id) return json({ error: "missing id" }, 400);
             return method === "PUT" ? Households.save(request, db, event, id) : Households.remove(db, event, id);
           }
-          case "GET /api/admin/guests": return json({ guests: await listGuests(db, event, fn) });
-          case "POST /api/admin/guests": return saveGuest(request, db, event, fn, 0);
+          case "GET /api/admin/guests": return json({ guests: await Seats.list(db, event, fn) });
+          case "POST /api/admin/guests": return Seats.save(request, db, event, fn, url.searchParams.has("f"), 0);
           case "PUT /api/admin/guest":
           case "DELETE /api/admin/guest": {
             const id = intParam(url.searchParams.get("id"));
             if (!id) return json({ error: "missing id" }, 400);
-            if (method === "PUT") return saveGuest(request, db, event, fn, id);
-            const gone = await db.prepare("DELETE FROM guests WHERE event = ?1 AND id = ?2 RETURNING function_id")
-              .bind(event, id).first();
-            if (!gone) return json({ error: "guest not found (the list may have been replaced)" }, 404);
-            return json({ ok: true, guests: await listGuests(db, event, gone.function_id) });
+            if (method === "PUT") return Seats.save(request, db, event, fn, url.searchParams.has("f"), id);
+            return Seats.unseat(db, event, id, fn, url.searchParams.has("f"));
           }
           case "GET /api/admin/functions": return json({ functions: await adminFunctions(db, event), tz: await getTimeZone(db, event) });
           case "PUT /api/admin/timezone": return setTimeZone(request, db, event);
@@ -837,7 +723,7 @@ export default {
             if (!id) return json({ error: "missing id" }, 400);
             await db.batch([
               db.prepare("DELETE FROM functions WHERE event = ?1 AND id = ?2").bind(event, id),
-              db.prepare("DELETE FROM guests WHERE event = ?1 AND function_id = ?2").bind(event, id),
+              db.prepare("DELETE FROM seats WHERE event = ?1 AND function_id = ?2").bind(event, id),
               db.prepare("DELETE FROM seating_tables WHERE event = ?1 AND function_id = ?2").bind(event, id),
               // and the RSVP answers and invitations for it
               db.prepare("DELETE FROM rsvps WHERE function_id = ?2 AND person_id IN (SELECT id FROM people WHERE event = ?1)").bind(event, id),

@@ -429,7 +429,8 @@
     <form id="f">
       <div><label class="caps" for="file">Main seating list (CSV)</label>
         <p class="hint" id="file-hint">Columns: <b>Guest</b> and <b>Table</b>, plus <b>Seat</b> and <b>Party</b> if you use them.
-          Used by any function with seating that has no list of its own.</p>
+          Used by any function with seating that has no list of its own. Names that aren't on your guest list yet
+          are added to it (grouped by Party); names already there keep their household and RSVP.</p>
         <input id="file" type="file" accept=".csv,text/csv" aria-describedby="file-hint"></div>
       <label class="check"><input id="has-header" type="checkbox" checked aria-describedby="header-hint">
         My file has a header row</label>

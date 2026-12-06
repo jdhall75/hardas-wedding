@@ -85,9 +85,7 @@
         row.append(el("span", "who", s.name));
         const b = el("button", "ghost", "Unseat");
         b.type = "button"; b.setAttribute("aria-label", `Unseat ${s.name} from ${t.name} seat ${i + 1}`);
-        b.disabled = !s.personId;      // seats from a CSV are edited under Manage guests
-        b.title = s.personId ? "" : "This seat came from an uploaded list. Edit it under Manage guests.";
-        b.addEventListener("click", () => s.personId && change({ assign: [{ personId: s.personId, table: "" }] }));
+        b.addEventListener("click", () => change({ assign: [{ personId: s.personId, table: "" }] }));
         row.append(b);
       } else {
         const pick = el("select");

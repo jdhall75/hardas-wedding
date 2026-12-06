@@ -186,13 +186,13 @@ export function buildSearchSql(tokens, { allLists = false, limit = MAX_SUGGESTIO
   const clauses = [], params = [];
   for (const tok of tokens) {
     const a = params.length + 3;
-    clauses.push(`(search_key LIKE ?${a} OR search_key LIKE ?${a + 1})`);
+    clauses.push(`(p.search_key LIKE ?${a} OR p.search_key LIKE ?${a + 1})`);
     params.push(`${tok}%`, `% ${tok}%`);
   }
   const sql =
-    "SELECT id, display_name, table_name FROM guests " +
-    `WHERE event = ?1 AND ${allLists ? "?2 = ?2" : "function_id = ?2"} AND ${clauses.join(" AND ")} ` +
-    "ORDER BY (search_key LIKE ?3) DESC, display_name " + // names *starting* with first word rank first
+    "SELECT p.id, p.name AS display_name, s.table_name FROM seats s JOIN people p ON p.id = s.person_id " +
+    `WHERE s.event = ?1 AND ${allLists ? "?2 = ?2" : "s.function_id = ?2"} AND ${clauses.join(" AND ")} ` +
+    "ORDER BY (p.search_key LIKE ?3) DESC, p.name " + // names *starting* with first word rank first
     `LIMIT ${limit}`;
   return { sql, params };
 }

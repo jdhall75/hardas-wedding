@@ -311,7 +311,7 @@ test("admin manages functions; each seated function has its own seating chart", 
   assert.equal((await find(0))[0].table, "Table 1");
   assert.equal((await find(a.id))[0].table, "Table 1");     // no chart of its own: the main list
   const hit = (await find(b.id))[0];
-  const g = await (await req(`/api/guest/${hit.id}?e=${E}`, { headers: { "x-guest-token": tok } })).json();
+  const g = await (await req(`/api/guest/${hit.id}?e=${E}&f=${b.id}`, { headers: { "x-guest-token": tok } })).json();
   assert.deepEqual(g.tablemates, ["Ravi Kumar"]);           // only from the same function
 
   // guests see the schedule
@@ -753,7 +753,7 @@ test("admin edits, removes and adds single guests", async () => {
   assert.equal((await jsonReq(`/api/admin/guest?e=${E}&id=${jane.id}`, "PUT", { name: "x".repeat(121), table: "1" })).status, 400);
   r = await jsonReq(`/api/admin/guest?e=${E}&id=${jane.id}`, "PUT", { name: "john smith", table: "1" });
   assert.equal(r.status, 409);
-  assert.match((await r.json()).error, /already on this list/);
+  assert.match((await r.json()).error, /already on the guest list/);
 
   // Add one guest; a duplicate name is refused
   r = await jsonReq(`/api/admin/guests?e=${E}`, "POST", { name: "Late Guest", table: "Table 2", seat: "3" });
@@ -1271,4 +1271,50 @@ test("timeline settings: public to read, the owner's token to change, and isolat
   for (let i = 0; i < 10; i++) assert.equal((await req("/api/super/whoami", { headers: { ...ip, authorization: `Bearer guess-${i}` } })).status, 401);
   assert.equal((await req("/api/super/whoami", { headers: { ...ip, ...SUPER } })).status, 429);
   assert.equal((await req("/api/super/whoami", { headers: SUPER })).status, 200, "other addresses are unaffected");
+});
+
+test("one guest list: seating only sets seats on the people already there", async () => {
+  const E = "onelist";
+  const households = async () => (await (await req(`/api/admin/households?e=${E}`, { headers: AUTH })).json()).households;
+  const people = async () => (await households()).flatMap((h) => h.people.map((p) => ({ ...p, household: h.name })));
+  const seated = async (f = 0) => (await (await req(`/api/admin/guests?e=${E}&f=${f}`, { headers: AUTH })).json()).guests;
+
+  // A seating CSV adds its names to the one list, grouped into a household by party
+  await load("Guest,Table,Party\nAsha Rao,Table 1,The Rao Family\nVik Rao,Table 1,The Rao Family\nSam Lee,Table 2,\n", E);
+  let ps = await people();
+  assert.deepEqual(ps.map((p) => [p.name, p.household]).sort(), [["Asha Rao", "The Rao Family"], ["Sam Lee", "Sam Lee"], ["Vik Rao", "The Rao Family"]]);
+  assert.equal((await seated()).length, 3);
+
+  // Uploading again doesn't duplicate anyone, and keeps what's known about them (their household)
+  await load("Guest,Table\nAsha Rao,Table 9\n", E);
+  ps = await people();
+  assert.equal(ps.length, 3);
+  assert.deepEqual((await seated()).map((g) => [g.name, g.table]), [["Asha Rao", "Table 9"]]);   // Vik and Sam are off this chart, still on the list
+
+  // The same person gets a seat in each function: one record, two seats
+  const fn = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Reception", startsAt: Date.now() + 864e5, seating: true })).json()).id;
+  const asha = (await seated())[0];
+  let r = await jsonReq(`/api/admin/guests?e=${E}&f=${fn}`, "POST", { name: "asha rao", table: "Lotus", seat: "4" });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).id, asha.id, "adding to another function seats the same person");
+  assert.equal((await people()).length, 3);
+  assert.equal((await jsonReq(`/api/admin/guests?e=${E}&f=${fn}`, "POST", { name: "Asha Rao", table: "Rose" })).status, 409);
+
+  // Renaming her on one list renames her everywhere
+  r = await jsonReq(`/api/admin/guest?e=${E}&id=${asha.id}&f=${fn}`, "PUT", { name: "Asha Rao-Patel", table: "Lotus", seat: "4" });
+  assert.equal(r.status, 200);
+  assert.deepEqual((await seated(0)).map((g) => g.name), ["Asha Rao-Patel"]);
+  assert.ok((await people()).some((p) => p.name === "Asha Rao-Patel"));
+
+  // Taking someone off a list only removes the seat. The person, and their other seat, stay.
+  assert.equal((await req(`/api/admin/guest?e=${E}&id=${asha.id}&f=${fn}`, { method: "DELETE", headers: AUTH })).status, 200);
+  assert.deepEqual((await seated(fn)).length, 0);
+  assert.equal((await seated(0)).length, 1);
+  assert.equal((await people()).length, 3);
+
+  // Removing a household removes its people and their seats
+  const rao = (await households()).find((h) => h.name === "The Rao Family");
+  assert.equal((await req(`/api/admin/household?e=${E}&id=${rao.id}`, { method: "DELETE", headers: AUTH })).status, 200);
+  assert.deepEqual(await seated(0), []);
+  assert.deepEqual((await people()).map((p) => p.name), ["Sam Lee"]);
 });

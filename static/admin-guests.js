@@ -64,16 +64,16 @@ const Guests = (() => {
     del.setAttribute("aria-describedby", who.id);
     // Same two-tap confirm as removing a person or a function: no pop-up dialog
     Gallery.twoTap(del, {
-      armed: () => ({ text: "Tap again to remove", prompt: `Tap again to remove ${g.name} from this list.` }),
+      armed: () => ({ text: "Tap again to remove", prompt: `Tap again to take ${g.name} off this seating list. They stay on your guest list.` }),
       reset: () => (del.textContent = "Remove"),
       announce: (t) => (status.textContent = t),
       async run() {
-        const j = await call("DELETE", "guest", undefined, null, { id: g.id },
+        const j = await call("DELETE", "guest", undefined, null, { id: g.id, f: fn },
                              { onError: (t) => (status.textContent = t) });
         if (!j) return;
         use(j.guests);
         render();
-        status.textContent = `Removed ${g.name}. ${summary()}`;
+        status.textContent = `Took ${g.name} off this list. ${summary()}`;
       },
     });
     actions.append(edit, del);
@@ -103,7 +103,7 @@ const Guests = (() => {
       e.preventDefault();
       err.textContent = "";
       const body = f.read();
-      const j = await call("PUT", "guest", body, null, { id: g.id }, { onError: (t) => (err.textContent = t) });
+      const j = await call("PUT", "guest", body, null, { id: g.id, f: fn }, { onError: (t) => (err.textContent = t) });
       if (!j) return;
       use(j.guests);
       closeEdit(g.id);

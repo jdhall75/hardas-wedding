@@ -108,7 +108,7 @@
     close();
     input?.blur();            // drop the on-screen keyboard
     try {
-      guest = await guestApi(`/api/guest/${id}?e=${encodeURIComponent(event)}`, token);
+      guest = await guestApi(`/api/guest/${id}?e=${encodeURIComponent(event)}&f=${functionId}`, token);
       notFound = false;
       onpicked(guest);
     } catch (err) {
