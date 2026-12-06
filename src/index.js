@@ -21,6 +21,10 @@
  * Admin routes need  Authorization: Bearer <ADMIN_TOKEN>  (the master key), or the session
  * cookie of someone on that event's admin list:
  *
+ * Signed-in hosts (session cookie, no event yet):
+ *   GET  /api/events/available?e=           -> {event, available, reason?}
+ *   POST /api/events                        -> create {title, event, tz?}; you become its owner
+ *
  *   GET  /api/admin/whoami?e=               -> your role for this event (master | owner | admin)
  *   GET  /api/admin/team?e=                 -> who can manage this event
  *   POST /api/admin/team?e=                 -> owners: add {login: mobile number, role: owner|admin}
@@ -54,7 +58,7 @@ import {
   MAX_FUNCTIONS, GALLERY_OPEN_DAYS, parseFunctionInput, functionRange, functionWindow, functionTaken, thumbKeyFor,
   cleanTimeZone,
 } from "./lib.js";
-import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeLogin } from "./auth.js";
+import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeAccount, eventsFor } from "./auth.js";
 
 // Only the default export may live in this file: Workers treat named
 // exports of the entry module as additional entrypoints.
@@ -150,6 +154,56 @@ async function saveFunction(request, db, event, id) {
     id = r.meta.last_row_id;
   }
   return json({ ok: true, id, functions: await adminFunctions(db, event) });
+}
+
+// --------------------------------------------------------------------------- //
+// Self-serve events
+// --------------------------------------------------------------------------- //
+
+const EVENTS_PER_HOST = 10;
+const RESERVED_EVENTS = new Set(["admin", "api", "app", "camera", "gallery", "share", "slideshow", "start", "help", "www", "hostlane"]);
+
+/** Is this web address free? {event: the cleaned name or null, available, reason?} */
+async function eventFree(db, raw) {
+  const event = normalizeEvent(raw);
+  if (!event || event.length < 3) return { event, available: false, reason: "Use 3 or more letters, numbers or dashes." };
+  if (RESERVED_EVENTS.has(event)) return { event, available: false, reason: "That one's reserved. Try another." };
+  const used = await db.prepare(
+    "SELECT 1 FROM events WHERE event = ?1 UNION SELECT 1 FROM admins WHERE event = ?1 UNION SELECT 1 FROM guests WHERE event = ?1 LIMIT 1",
+  ).bind(event).first();
+  return used ? { event, available: false, reason: "That web address is taken." } : { event, available: true };
+}
+
+async function eventAvailable(request, db, url) {
+  if (!(await sessionLogin(request, db))) return json({ error: "sign in first" }, 401);
+  return json(await eventFree(db, url.searchParams.get("e")));
+}
+
+async function createEvent(request, db) {
+  if (!sameOrigin(request)) return json({ error: "bad origin" }, 403);
+  const login = await sessionLogin(request, db);
+  if (!login) return json({ error: "sign in first" }, 401);
+  const body = await request.json().catch(() => null);
+  const title = String(body?.title ?? "").trim().replace(/\s+/g, " ");
+  if (!title || title.length > 80) return json({ error: "Give the event a name (up to 80 characters)." }, 400);
+  const tz = body?.tz ? cleanTimeZone(body.tz) : null;
+  if (body?.tz && !tz) return json({ error: "unknown time zone" }, 400);
+  const owned = await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE login = ?1 AND role = 'owner'").bind(login).first();
+  if (owned.n >= EVENTS_PER_HOST) return json({ error: `You can run up to ${EVENTS_PER_HOST} events.` }, 429);
+  const free = await eventFree(db, body?.event);
+  if (!free.available) return json({ error: free.reason }, free.event ? 409 : 400);
+  const now = Date.now();
+  try {
+    await db.batch([
+      db.prepare("INSERT INTO events (event, guest_token, title, tz, created_by) VALUES (?1, ?2, ?3, ?4, ?5)")
+        .bind(free.event, newGuestToken(), title, tz, login),
+      db.prepare("INSERT INTO admins (event, login, role, added_at, added_by) VALUES (?1, ?2, 'owner', ?3, ?2)")
+        .bind(free.event, login, now),
+    ]);
+  } catch {
+    return json({ error: "That web address was just taken." }, 409);    // lost a race for the same name
+  }
+  return json({ ok: true, event: free.event, events: await eventsFor(db, login) }, 201);
 }
 
 async function getTimeZone(db, event) {
@@ -530,6 +584,10 @@ export default {
       // ---- admin sign-in (no event needed) ----
       if (path.startsWith("/api/auth/")) return (await handleAuth(request, env, url, json)) ?? json({ error: "not found" }, 404);
 
+      // ---- self-serve: a signed-in host creates an event ----
+      if (path === "/api/events/available" && method === "GET") return eventAvailable(request, db, url);
+      if (path === "/api/events" && method === "POST") return createEvent(request, db);
+
       const event = normalizeEvent(url.searchParams.get("e") || env.DEFAULT_EVENT);
       if (!event) return json({ error: "missing or invalid event (?e=)" }, 400);
 
@@ -553,7 +611,8 @@ export default {
         switch (route) {
           case "GET /api/event": {
             const fns = await listFunctions(db, event);
-            return json({ functions: fns, galleryOpen: galleryOpen(fns), now: Date.now(), tz: await getTimeZone(db, event) });
+            const info = await db.prepare("SELECT title, tz FROM events WHERE event = ?1").bind(event).first();
+            return json({ functions: fns, galleryOpen: galleryOpen(fns), now: Date.now(), tz: info?.tz ?? null, title: info?.title ?? null });
           }
           case "GET /api/search":
             return json({ results: await search(db, event, intParam(url.searchParams.get("f")), url.searchParams.get("q") ?? "") });
@@ -586,9 +645,9 @@ export default {
           case "POST /api/admin/team": {
             if (!canManageTeam) return json({ error: "only an owner can add people" }, 403);
             const body = await request.json().catch(() => null);
-            const login = normalizeLogin(body?.login);
+            const login = normalizeAccount(body?.login);
             const role = ROLES.includes(body?.role) ? body.role : "admin";
-            if (!login) return json({ error: "Enter a mobile number. Numbers outside the US start with + and the country code." }, 400);
+            if (!login) return json({ error: "Enter their email address, or a mobile number (outside the US, start with + and the country code)." }, 400);
             const n = (await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE event = ?1").bind(event).first()).n;
             if (n >= 20) return json({ error: "at most 20 people per event" }, 400);
             await db.batch([
@@ -601,7 +660,7 @@ export default {
           }
           case "DELETE /api/admin/team": {
             if (!canManageTeam) return json({ error: "only an owner can remove people" }, 403);
-            const login = normalizeLogin(url.searchParams.get("login"));
+            const login = normalizeAccount(url.searchParams.get("login"));
             if (!login) return json({ error: "bad login" }, 400);
             const owners = (await team(db, event)).filter((t) => t.role === "owner");
             if (who.role !== "master" && owners.length === 1 && owners[0].login === login) {

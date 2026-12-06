@@ -68,6 +68,11 @@
     #signin form + form, #signin .token-login { margin-top: 1rem; }
     .signin-msg { min-height: 1.5em; margin: 1rem 0 0; font-size: 1rem; text-align: center; }
     .signin-msg.err { color: #8a2c2c; }
+    .pw-switch { margin: 0; text-align: center; font-size: 1rem; }
+    .slug-row { display: flex; align-items: center; gap: .4rem; }
+    .slug-pre { color: var(--forest-ink); font-size: 1rem; white-space: nowrap; flex-shrink: 0; }
+    .slug-row input { text-align: left; }
+    #ev-slug-note.err { color: #8a2c2c; }
     .token-login { margin-top: 2rem; text-align: left; }
     .token-login summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: .4rem; color: var(--forest);
                            font-size: 1rem; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
@@ -105,11 +110,24 @@
     <!-- Sign in: a code by text (invite-only), or the master admin token -->
     <section id="signin" class="panel" aria-labelledby="signin-title" hidden>
       <header><p class="caps">Admin</p><h1 id="signin-title">Sign in</h1></header>
+      <form id="pw-form" class="stack">
+        <div><label class="caps" for="pw-email">Email</label>
+          <input id="pw-email" type="email" required autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false"></div>
+        <div><label class="caps" for="pw-pass">Password</label>
+          <input id="pw-pass" type="password" required autocomplete="current-password" minlength="1" maxlength="200" aria-describedby="pw-hint">
+          <p id="pw-hint" class="hint" hidden>At least 10 characters. A short phrase is easy to remember.</p></div>
+        <button id="pw-go" type="submit">Sign in</button>
+        <p class="pw-switch"><span id="pw-switch-text">New here?</span>
+          <button id="pw-switch" type="button" class="link-btn">Create an account</button></p>
+      </form>
+      <p id="signin-msg" class="signin-msg" role="status"></p>
+      <details class="token-login" id="sms-login">
+        <summary>Sign in with a text code instead</summary>
       <form id="login-form" class="stack">
         <div><label class="caps" for="login-id">Your mobile number</label>
           <input id="login-id" type="tel" required autocomplete="tel" inputmode="tel"
                  aria-describedby="login-id-hint" placeholder="540 555 1234">
-          <p id="login-id-hint" class="hint">We'll text you a 6-digit code. Numbers outside the US start with + and the country code.</p></div>
+          <p id="login-id-hint" class="hint">For people added by mobile number. We'll text a 6-digit code. Numbers outside the US start with + and the country code.</p></div>
         <button id="login-go" type="submit">Text me a code</button>
       </form>
       <form id="code-form" class="stack" hidden>
@@ -122,7 +140,7 @@
           <button id="code-resend" type="button" class="ghost">Send a new code</button>
         </div>
       </form>
-      <p id="signin-msg" class="signin-msg" role="status"></p>
+      </details>
       <details class="token-login">
         <summary>Use the admin token instead</summary>
         <form id="token-form" class="stack">
@@ -135,6 +153,26 @@
       </details>
     </section>
 
+    <section id="create" class="panel panel-body" aria-labelledby="create-title" hidden>
+      <header><p class="caps">New event</p><h1 id="create-title">Create an event</h1></header>
+      <p id="create-who" class="hint"></p>
+      <form id="create-form" class="stack">
+        <div><label class="caps" for="ev-title">Event name</label>
+          <input id="ev-title" required maxlength="80" placeholder="Maya &amp; Theo's Wedding" autocomplete="off"></div>
+        <div><label class="caps" for="ev-slug">Web address</label>
+          <div class="slug-row"><span class="slug-pre" aria-hidden="true">?e=</span>
+            <input id="ev-slug" required maxlength="64" pattern="[a-z0-9][a-z0-9\-]{2,63}" autocapitalize="off" spellcheck="false"
+                   autocomplete="off" aria-describedby="ev-slug-note"></div>
+          <p id="ev-slug-note" class="hint" role="status">Lowercase letters, numbers and dashes. Guests' links use it.</p></div>
+        <div class="pv-fn"><label class="caps" for="ev-tz">Time zone of the venue</label>
+          <select id="ev-tz"></select></div>
+        <button id="ev-go" type="submit">Create event</button>
+        <div class="row"><button id="ev-cancel" type="button" class="ghost" hidden>Cancel</button>
+          <button id="ev-signout" type="button" class="ghost">Sign out</button></div>
+      </form>
+      <p id="create-msg" class="signin-msg" role="status"></p>
+    </section>
+
     <div id="console" class="panel panel-body" hidden>
     <div class="who-bar">
       <p id="who"></p>
@@ -142,6 +180,7 @@
         <label class="caps" for="event-pick">Event</label>
         <select id="event-pick"></select>
       </div>
+      <button id="new-event" type="button" class="link-btn" hidden>New event</button>
       <button id="sign-out" type="button" class="link-btn">Sign out</button>
     </div>
     <header><p class="caps">Admin</p><h1>Guest list</h1></header>
@@ -232,8 +271,8 @@
       <p id="team-hint" class="hint">Everyone here signs in with a code sent by text.</p>
       <ul id="team-list" class="team-list" aria-label="People who can manage this event"></ul>
       <form id="team-form" class="stack team-form" hidden>
-        <div><label class="caps" for="team-login">Add someone by mobile number</label>
-          <input id="team-login" type="tel" required autocomplete="off" inputmode="tel" placeholder="540 555 1234"></div>
+        <div><label class="caps" for="team-login">Add someone by email or mobile number</label>
+          <input id="team-login" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name@example.com"></div>
         <div><label class="caps" for="team-role">Can</label>
           <select id="team-role">
             <option value="admin">Manage the event</option>
@@ -373,6 +412,7 @@
   <script src="/admin-photos.js"></script>
   <script src="/admin-team.js"></script>
   <script src="/admin-signin.js"></script>
+  <script src="/admin-create.js"></script>
   <script>
     // Admin: let sw-update.js reload only in the first seconds after opening (when a phone is
     // still on an older service worker), never later, so a half-filled form isn't lost.

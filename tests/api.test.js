@@ -527,7 +527,7 @@ test("sign-in: invite-only, one-time codes, sessions scoped to the person's even
   const added = await (await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "(540) 555-0101", role: "owner" })).json();
   assert.deepEqual(added.team.map((t) => [t.login, t.role]), [["+15405550101", "owner"]]);
   assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "555-0123" })).status, 400);
-  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "x@example.com" })).status, 400);
+  assert.equal((await jsonReq(`/api/admin/team?e=${E}`, "POST", { login: "x@example" })).status, 400);
 
   // Listed: Twilio texts the code; nothing comes back to the browser
   twilioCalls.length = 0;
@@ -548,7 +548,7 @@ test("sign-in: invite-only, one-time codes, sessions scoped to the person's even
   // A fresh code works once
   const { cookie, body } = await signIn("+1 540 555 0101", IP);
   assert.equal(body.login, "+15405550101");
-  assert.deepEqual(body.events, [{ event: E, role: "owner" }]);
+  assert.deepEqual(body.events, [{ event: E, role: "owner", title: null }]);
   assert.equal((await verifyLogin("+15405550101", GOOD, IP)).status, 401);            // used up
   const H = { cookie };
   assert.equal((await (await req("/api/auth/me", { headers: H })).json()).login, "+15405550101");
@@ -623,4 +623,56 @@ test("manifest carries event + token in start_url", async () => {
   assert.equal(m.display, "fullscreen");
   const bad = await (await req("/api/manifest?e=test&token=<script>")).json();
   assert.equal(bad.start_url, "/camera?e=test");
+});
+
+test("self-serve: email accounts, password sign-in, and creating an event", async () => {
+  const IP = { "cf-connecting-ip": "203.0.113.77" };
+  const post = (path, body, headers = {}) => jsonReq(path, "POST", body, { ...IP, ...headers });
+  const cookieOf = (r) => r.headers.getSetCookie().find((c) => c.startsWith("admin_session=")).split(";")[0];
+
+  assert.equal((await post("/api/auth/signup", { email: "nope", password: "long enough pw" })).status, 400);
+  assert.equal((await post("/api/auth/signup", { email: "Host@Example.com", password: "short" })).status, 400);
+  const up = await post("/api/auth/signup", { email: "Host@Example.com", password: "a long passphrase" });
+  assert.equal(up.status, 200);
+  const j = await up.json();
+  assert.equal(j.login, "host@example.com");
+  assert.deepEqual(j.events, []);
+  const H = { cookie: cookieOf(up) };
+  assert.equal((await post("/api/auth/signup", { email: "host@example.com", password: "another long one" })).status, 409);
+
+  // wrong password, unknown account: same answer
+  assert.equal((await post("/api/auth/login", { email: "host@example.com", password: "wrong password" })).status, 401);
+  assert.equal((await post("/api/auth/login", { email: "who@example.com", password: "a long passphrase" })).status, 401);
+  const inn = await post("/api/auth/login", { email: " HOST@example.com ", password: "a long passphrase" });
+  assert.equal(inn.status, 200);
+
+  // creating an event needs a session
+  assert.equal((await post("/api/events", { title: "X", event: "xyz-party" })).status, 401);
+  const avail = async (e) => (await (await req(`/api/events/available?e=${e}`, { headers: H })).json());
+  assert.equal((await avail("ab")).available, false);
+  assert.equal((await avail("admin")).available, false);
+  assert.equal((await avail("test")).available, false);            // has guests (earlier tests)
+  assert.equal((await avail("smith-jones-2027")).available, true);
+
+  assert.equal((await post("/api/events", { title: "", event: "smith-jones-2027" }, H)).status, 400);
+  const made = await post("/api/events", { title: "Smith & Jones Wedding", event: "Smith-Jones-2027", tz: "America/Chicago" }, H);
+  assert.equal(made.status, 201);
+  const m = await made.json();
+  assert.equal(m.event, "smith-jones-2027");
+  assert.deepEqual(m.events, [{ event: "smith-jones-2027", role: "owner", title: "Smith & Jones Wedding" }]);
+  assert.equal((await post("/api/events", { title: "Again", event: "smith-jones-2027" }, H)).status, 409);
+
+  // the owner can run it: upload a list, read the guest link, see the time zone
+  const up2 = await req(`/api/admin/upload?e=smith-jones-2027`, { method: "POST", body: SAMPLE, headers: H });
+  assert.equal(up2.status, 200);
+  assert.equal((await (await req(`/api/admin/functions?e=smith-jones-2027`, { headers: H })).json()).tz, "America/Chicago");
+  // ...but not someone else's event
+  assert.equal((await req(`/api/admin/stats?e=test`, { headers: H })).status, 401);
+  const ev = await (await guest(`/api/event?e=smith-jones-2027`, "smith-jones-2027")).json();
+  assert.equal(ev.title, "Smith & Jones Wedding");
+
+  // an owner can add a teammate by email; they sign up with that address and see the event
+  assert.equal((await jsonReq(`/api/admin/team?e=smith-jones-2027`, "POST", { login: "Planner@Example.com" }, H)).status, 200);
+  const mate = await (await post("/api/auth/signup", { email: "planner@example.com", password: "planner passphrase" })).json();
+  assert.deepEqual(mate.events.map((x) => [x.event, x.role]), [["smith-jones-2027", "admin"]]);
 });

@@ -1,7 +1,10 @@
 /**
- * Admin sign-in (invite-only) with a one-time code sent by text message.
+ * Admin sign-in. A "login" is either
+ *   - an email address with a password (self-serve hosts: anyone can make an account), or
+ *   - a mobile number in E.164 form (+15405551234) with a one-time code by text (invite-only).
  *
- * A "login" is a mobile number in E.164 form (+15405551234).
+ *   POST /api/auth/signup  {email, password} -> makes an account and signs in (no events yet)
+ *   POST /api/auth/login   {email, password} -> signs in; returns the user's events
  *
  *   POST /api/auth/start   {login}        -> texts a 6-digit code if the number is on any event's admin
  *                                           list. Same answer either way (no probing who's listed).
@@ -22,6 +25,11 @@ export const CODES_PER_LOGIN = 3;          // per 15 minutes
 export const CODES_PER_IP = 10;            // per hour
 export const SESSION_TTL_MS = 30 * 86400e3;
 export const COOKIE = "admin_session";
+export const PW_MIN = 10, PW_MAX = 200;
+export const PW_ITER = 100_000;            // the most PBKDF2 iterations Workers allow
+export const SIGNUPS_PER_IP = 5;           // per hour
+export const FAILS_PER_LOGIN = 10;         // per 15 minutes
+export const FAILS_PER_IP = 30;            // per hour
 const TWILIO_LIVE = "twilio";              // login_codes.code_hash while Twilio holds a live code
 
 /**
@@ -35,6 +43,15 @@ export function normalizeLogin(value) {
   if (/^1[2-9]\d{9}$/.test(p)) return `+${p}`;
   return null;
 }
+
+/** A lowercased email address, else null. Deliberately loose: one @, a dot in the domain, no spaces. */
+export function normalizeEmail(value) {
+  const e = String(value ?? "").trim().toLowerCase();
+  return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : null;
+}
+
+/** Anyone who can be on an event's list: an email address or a mobile number. */
+export const normalizeAccount = (value) => normalizeEmail(value) ?? normalizeLogin(value);
 
 const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -52,6 +69,22 @@ function sixDigits() {
   do crypto.getRandomValues(buf); while (buf[0] >= 4_294_000_000);   // unbiased mod 1e6
   return String(buf[0] % 1_000_000).padStart(6, "0");
 }
+
+async function pbkdf2(password, saltHex, iterations) {
+  const salt = new Uint8Array(saltHex.match(/../g).map((h) => parseInt(h, 16)));
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256));
+}
+
+/** Constant-time compare of two equal-length hex strings. */
+function sameHex(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+const DUMMY_SALT = "00".repeat(16);
 
 function newSessionToken() {
   const b = crypto.getRandomValues(new Uint8Array(32));
@@ -72,7 +105,20 @@ function sessionCookie(url, token, maxAgeSec) {
   return `${COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSec}${secure}`;
 }
 
-/** The signed-in mobile number for this request, or null. */
+/** Start a session for login: a Response with the cookie set. */
+async function signedIn(db, request, login, json, extra = {}) {
+  const now = Date.now(), token = newSessionToken();
+  await db.batch([
+    db.prepare("INSERT INTO sessions (token_hash, login, created_at, expires_at, ua) VALUES (?1, ?2, ?3, ?4, ?5)")
+      .bind(await sha256(token), login, now, now + SESSION_TTL_MS, (request.headers.get("user-agent") || "").slice(0, 200)),
+    db.prepare("DELETE FROM sessions WHERE expires_at < ?1").bind(now),
+  ]);
+  const res = json({ ok: true, login, events: await eventsFor(db, login), ...extra });
+  res.headers.append("set-cookie", sessionCookie(request.url, token, SESSION_TTL_MS / 1000));
+  return res;
+}
+
+/** The signed-in login (email or mobile number) for this request, or null. */
 export async function sessionLogin(request, db) {
   const token = cookieValue(request, COOKIE);
   if (!token || !/^[A-Za-z0-9_-]{40,64}$/.test(token)) return null;
@@ -88,7 +134,9 @@ export function sameOrigin(request) {
 }
 
 export async function eventsFor(db, login) {
-  const { results } = await db.prepare("SELECT event, role FROM admins WHERE login = ?1 ORDER BY event").bind(login).all();
+  const { results } = await db.prepare(
+    "SELECT a.event, a.role, e.title FROM admins a LEFT JOIN events e ON e.event = a.event WHERE a.login = ?1 ORDER BY a.event",
+  ).bind(login).all();
   return results;
 }
 
@@ -199,17 +247,54 @@ export async function handleAuth(request, env, url, json) {
       const events = await eventsFor(db, login);
       if (!events.length) return wrong();          // removed since the code was sent
 
-      const token = newSessionToken();
       await db.batch([
         db.prepare("UPDATE login_codes SET code_hash = NULL WHERE id = ?1").bind(row.id),        // one use
-        db.prepare("INSERT INTO sessions (token_hash, login, created_at, expires_at, ua) VALUES (?1, ?2, ?3, ?4, ?5)")
-          .bind(await sha256(token), login, now, now + SESSION_TTL_MS, (request.headers.get("user-agent") || "").slice(0, 200)),
-        db.prepare("DELETE FROM sessions WHERE expires_at < ?1").bind(now),
         db.prepare("DELETE FROM login_codes WHERE created_at < ?1").bind(now - 7 * 86400e3),
       ]);
-      const res = json({ ok: true, login, events });
-      res.headers.append("set-cookie", sessionCookie(request.url, token, SESSION_TTL_MS / 1000));
-      return res;
+      return signedIn(db, request, login, json);
+    }
+
+    case "POST /api/auth/signup": {
+      if (!sameOrigin(request)) return json({ error: "bad origin" }, 403);
+      const body = await request.json().catch(() => null);
+      const login = normalizeEmail(body?.email);
+      const password = String(body?.password ?? "");
+      if (!login) return json({ error: "Enter your email address." }, 400);
+      if (password.length < PW_MIN || password.length > PW_MAX) return json({ error: `Use a password of at least ${PW_MIN} characters.` }, 400);
+      const recent = await db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE ip = ?1 AND created_at > ?2").bind(ip, now - 3600e3).first();
+      if (recent.n >= SIGNUPS_PER_IP) return json({ error: "Too many new accounts from here. Try again in an hour." }, 429);
+      const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+      const r = await db.prepare("INSERT OR IGNORE INTO accounts (login, pw_hash, pw_salt, pw_iter, created_at, ip) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+        .bind(login, await pbkdf2(password, salt, PW_ITER), salt, PW_ITER, now, ip).run();
+      if (!r.meta.changes) return json({ error: "There's already an account for that email. Sign in instead." }, 409);
+      return signedIn(db, request, login, json);
+    }
+
+    case "POST /api/auth/login": {
+      if (!sameOrigin(request)) return json({ error: "bad origin" }, 403);
+      const body = await request.json().catch(() => null);
+      const login = normalizeEmail(body?.email);
+      const password = String(body?.password ?? "");
+      const wrong = () => json({ error: "That email and password don't match." }, 401);
+      if (!login || !password || password.length > PW_MAX) return wrong();
+      const fails = await db.prepare(
+        "SELECT (SELECT COUNT(*) FROM login_attempts WHERE login = ?1 AND at > ?2) AS byLogin, " +
+        "(SELECT COUNT(*) FROM login_attempts WHERE ip = ?3 AND at > ?4) AS byIp",
+      ).bind(login, now - 15 * 60e3, ip, now - 3600e3).first();
+      if (fails.byLogin >= FAILS_PER_LOGIN || fails.byIp >= FAILS_PER_IP) {
+        return json({ error: "Too many tries. Wait a few minutes and try again." }, 429);
+      }
+      const acct = await db.prepare("SELECT pw_hash, pw_salt, pw_iter FROM accounts WHERE login = ?1").bind(login).first();
+      // Same work whether or not the account exists
+      const got = await pbkdf2(password, acct?.pw_salt ?? DUMMY_SALT, acct?.pw_iter ?? PW_ITER);
+      if (!acct || !sameHex(got, acct.pw_hash)) {
+        await db.batch([
+          db.prepare("INSERT INTO login_attempts (login, ip, at) VALUES (?1, ?2, ?3)").bind(login, ip, now),
+          db.prepare("DELETE FROM login_attempts WHERE at < ?1").bind(now - 86400e3),
+        ]);
+        return wrong();
+      }
+      return signedIn(db, request, login, json);
     }
 
     case "GET /api/auth/me": {

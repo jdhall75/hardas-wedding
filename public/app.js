@@ -4,6 +4,9 @@
 
 const params = new URLSearchParams(location.search);
 const EVENT = params.get("e") ?? "";
+// Hostlane: the bare site (no event in the link) is for hosts, not guests. Until there's a
+// home page, send them to sign in or create an account.
+if (!EVENT && !params.has("token")) location.replace("/admin");
 const TOKEN_KEY = `seating.token.${EVENT || "_default"}`;
 
 /** Token from the QR link; remembered so a refresh (or a stripped URL) still works. */

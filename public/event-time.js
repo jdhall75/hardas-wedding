@@ -5,6 +5,7 @@
 //   EventTime.fromInput(text, tz)      -> ms for that wall-clock time in tz (NaN if blank/invalid)
 //   EventTime.sameDay(a, b, tz)        -> both on the same calendar day in tz
 //   EventTime.zoneName(tz)             -> "Pacific Time"
+//   EventTime.fillZoneSelect(select, tz) -> the time zone picker's options, tz (or this device's) chosen
 //   EventTime.ZONES, EventTime.device()
 // tz null/undefined means this device's own zone.
 "use strict";
@@ -59,5 +60,11 @@ const EventTime = (() => {
     } catch { return zone(tz); }
   }
 
-  return { ZONES, device, format, toInput, fromInput, sameDay, zoneName };
+  function fillZoneSelect(select, tz) {
+    const zones = [...new Set([...ZONES, device(), ...(tz ? [tz] : [])])];
+    select.replaceChildren(...zones.map((z) => new Option(`${zoneName(z)} (${z.split("/").pop().replace(/_/g, " ")})`, z)));
+    select.value = tz || device();
+  }
+
+  return { ZONES, device, format, toInput, fromInput, sameDay, zoneName, fillZoneSelect };
 })();

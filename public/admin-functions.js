@@ -79,9 +79,7 @@ const Schedule = (() => {
   const tzSel = $("fn-tz");
   function setZone(next) {
     tz = next;
-    const zones = [...new Set([...EventTime.ZONES, EventTime.device(), ...(tz ? [tz] : [])])];
-    tzSel.replaceChildren(...zones.map((z) => new Option(`${EventTime.zoneName(z)} (${z.split("/").pop().replace(/_/g, " ")})`, z)));
-    tzSel.value = tz || EventTime.device();
+    EventTime.fillZoneSelect(tzSel, tz);
     $("fn-tz-wrap").hidden = false;
     $("fn-tz-note").textContent = tz
       ? `Every time here is ${EventTime.zoneName(tz)}, on any device.`
