@@ -376,3 +376,80 @@ test("composeEmail: the theme's colors and fonts, and the default look without o
   assert.ok(modern.includes("#123456") && modern.includes(THEMES.modern.colors.paper) && modern.includes("Helvetica"));
   assert.ok(!modern.includes(THEMES.forest.colors.accent) && !modern.includes("Georgia"));
 });
+
+// ---- the planning timeline (static/shared/timeline.js) ----
+import { timelineFor, EVENT_TYPES, SHORT_NOTICE_DAYS, nextStep } from "../static/shared/timeline.js";
+const addDays = (iso, n) => new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10);
+const ids = (p) => p.steps.map((s) => s.id);
+
+test("timeline: plenty of time puts every step on its ideal day", () => {
+  const p = timelineFor("wedding", "2027-06-12", "2026-01-01");
+  assert.equal(p.mode, "full");
+  const at = Object.fromEntries(p.steps.map((s) => [s.id, s.daysBefore]));
+  assert.deepEqual([at.std, at.invite, at.rsvp, at.headcount], [210, 56, 25, 14]);
+  assert.equal(p.steps.find((s) => s.id === "invite").date, "2027-04-17");     // 8 weeks before
+  assert.equal(p.steps.find((s) => s.id === "thanks").daysBefore, -21);
+});
+
+test("timeline: 14 days or fewer is short notice, with no reply-by day and no reminders", () => {
+  for (const type of Object.keys(EVENT_TYPES)) {
+    const p = timelineFor(type, addDays("2026-12-06", SHORT_NOTICE_DAYS), "2026-12-06");
+    assert.equal(p.mode, "short", type);
+    assert.ok(!ids(p).some((i) => ["std", "remind1", "rsvp", "remind2", "headcount"].includes(i)), type);
+    assert.equal(p.steps[0].id, "invite");
+    assert.equal(p.steps[0].date, "2026-12-06", "invitations go out today");
+    assert.ok(p.notes.some((n) => /skip the formal reply-by/i.test(n)));
+  }
+  assert.equal(timelineFor("wedding", addDays("2026-12-06", 15), "2026-12-06").mode, "squeezed", "15 days is the first with a reply-by day");
+});
+
+test("timeline: a squeeze sends the invitation today and moves the rest in proportion", () => {
+  const p = timelineFor("wedding", "2027-01-20", "2026-12-06");           // 45 days out, ideal is 56
+  assert.equal(p.mode, "squeezed");
+  assert.equal(p.steps[0].id, "invite");
+  assert.equal(p.steps[0].date, "2026-12-06");
+  const rsvp = p.steps.find((s) => s.id === "rsvp");
+  assert.equal(rsvp.daysBefore, Math.round(25 * 45 / 56));                  // scaled by lead / ideal lead
+  assert.ok(p.dropped.some((d) => d.id === "std"), "no save-the-date this late");
+  assert.ok(rsvp.daysBefore >= EVENT_TYPES.wedding.rsvp.min);
+});
+
+test("timeline: steps are always in a sensible order, for every type and lead time", () => {
+  for (const type of Object.keys(EVENT_TYPES)) {
+    for (let lead = 0; lead <= 400; lead++) {
+      const p = timelineFor(type, addDays("2026-12-06", lead), "2026-12-06");
+      const dates = p.steps.map((s) => s.date);
+      assert.deepEqual(dates, [...dates].sort(), `${type} ${lead}: date order`);
+      assert.ok(p.steps.every((s) => s.date >= "2026-12-06"), `${type} ${lead}: nothing in the past`);
+      // before the event: invite, then reminder, reply-by, last reminder, headcount, never crossing
+      const day = (id) => p.steps.find((s) => s.id === id)?.date;
+      const chain = ["invite", "remind1", "rsvp", "remind2", "headcount"].map(day).filter(Boolean);
+      assert.deepEqual(chain, [...chain].sort(), `${type} ${lead}: invite -> reminders -> headcount`);
+      assert.ok(chain.every((d) => d < addDays("2026-12-06", lead) || lead === 0), `${type} ${lead}: all before the event`);
+      const thanks = p.steps.find((s) => s.id === "thanks");
+      assert.ok(thanks && thanks.date > addDays("2026-12-06", lead - 1), `${type} ${lead}: thank-yous come after the event`);
+    }
+  }
+});
+
+test("timeline: seating only for events that seat people, and can be turned off", () => {
+  assert.ok(ids(timelineFor("wedding", "2027-06-12", "2026-12-06")).includes("seating"));
+  assert.ok(!ids(timelineFor("shower", "2027-02-12", "2026-12-06")).includes("seating"));
+  assert.ok(!ids(timelineFor("wedding", "2027-06-12", "2026-12-06", { seating: false })).includes("seating"));
+});
+
+test("timeline: after the event only thank-yous are left; bad input is refused", () => {
+  const p = timelineFor("wedding", "2026-12-01", "2026-12-06");
+  assert.equal(p.mode, "past");
+  assert.deepEqual(ids(p), ["thanks"]);
+  assert.throws(() => timelineFor("picnic", "2027-01-01", "2026-12-06"), /Unknown event type/);
+  assert.throws(() => timelineFor("wedding", "2027-02-31", "2026-12-06"), /YYYY-MM-DD/);
+  assert.throws(() => timelineFor("wedding", "June 12", "2026-12-06"), /YYYY-MM-DD/);
+});
+
+test("timeline: what's next is the first step dated today or later", () => {
+  const p = timelineFor("wedding", "2027-06-12", "2026-12-06");
+  assert.equal(nextStep(p, "2026-12-06").id, "std");
+  assert.equal(nextStep(p, "2027-04-18").id, "remind1");
+  assert.equal(nextStep(p, "2030-01-01"), null);
+});
