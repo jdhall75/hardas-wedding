@@ -6,7 +6,7 @@
 const Slideshow = (() => {
   const HOLD_MS = 7000, POLL_MS = 20000, MAX_PHOTOS = 300;
 
-  function create({ event, token, caption = "Deanna & Rohan" }) {
+  function create({ event, token, caption }) {
     const enc = encodeURIComponent;
     const el = document.createElement("div");
     el.className = "slideshow";
@@ -16,7 +16,11 @@ const Slideshow = (() => {
       <img class="ss-a" alt="" decoding="async"><img class="ss-b" alt="" decoding="async">
       <div class="ss-cap"><span class="ss-names"></span><span class="ss-fn"></span></div>
       <p class="ss-empty" hidden>Photos from the event camera will appear here.</p>`;
-    el.querySelector(".ss-names").textContent = caption;
+    // the hosts' names (event-info.js), kept up to date
+    const names = el.querySelector(".ss-names");
+    const setCaption = () => { names.textContent = caption ?? (typeof EventInfo !== "undefined" ? EventInfo.hosts() : ""); };
+    setCaption();
+    document.addEventListener("eventinfo", setCaption);
     const [a, b] = el.querySelectorAll("img");
     const fnEl = el.querySelector(".ss-fn"), emptyEl = el.querySelector(".ss-empty");
 
@@ -32,7 +36,11 @@ const Slideshow = (() => {
     }
 
     async function loadAll() {
-      try { fns = (await api(`/api/event?e=${enc(event)}`)).functions; } catch {}
+      try {
+        const ev = await api(`/api/event?e=${enc(event)}`);
+        fns = ev.functions;
+        if (typeof EventInfo !== "undefined") EventInfo.use(ev);
+      } catch {}
       let cursor = null, all = [];
       do {
         const j = await api(`/api/gallery?e=${enc(event)}${cursor ? `&cursor=${enc(cursor)}` : ""}`);

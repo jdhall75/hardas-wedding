@@ -31,7 +31,7 @@
 
   async function save(p) {
     const blob = full.get(p.id) || (await fullBlob(p));
-    const file = new File([blob], `deanna-rohan-${p.id}.jpg`, { type: "image/jpeg" });
+    const file = new File([blob], `${EventInfo.slug()}-${p.id}.jpg`, { type: "image/jpeg" });
     if (navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return; }
       catch (err) { if (err.name === "AbortError") return; }
@@ -57,7 +57,7 @@
 
   window.appBusy = () => g.viewerOpen;           // sw-update.js: not while a photo is open
 
-  const labelFor = (p) => (fnName(p.f) ? `Photo from the ${fnName(p.f)}` : "Wedding photo");
+  const labelFor = (p) => (fnName(p.f) ? `Photo from the ${fnName(p.f)}` : "Event photo");
   function add(photos) {
     for (const p of photos) g.add(p.id, { ...p, label: labelFor(p) });
     newest = Math.max(newest, ...photos.map((p) => p.at));
@@ -143,6 +143,7 @@
   (async () => {
     try {
       const ev = await api(`/api/event?e=${enc(EVENT)}`);
+      EventInfo.use(ev);
       if (!ev.galleryOpen) { $("closed").hidden = false; return; }
       fns = ev.functions;
     } catch { return; }

@@ -80,7 +80,7 @@ h1 { font-weight: normal; display: flex; flex-direction: column; align-items: ce
   letter-spacing: .18em; font-size: .82rem; color: var(--forest);
 }
 .welcome { font-size: 4.2rem; margin-bottom: .35rem !important; }
-.name    { font-size: 3.4rem; }
+.name    { font-size: 3.4rem; text-wrap: balance; line-height: 1.15; }
 .and     { font-size: 1rem; letter-spacing: .25em; margin: .1rem 0 .15rem; }
 .sprig   { width: 110px; display: block; margin: 1.1rem auto 0; opacity: .8; }
 

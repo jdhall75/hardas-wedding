@@ -1,18 +1,19 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-ev-title="{title} · Share your photos">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f1e7">
   <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-  <title>Deanna &amp; Rohan · Share your photos</title>
+  <title>Share your photos</title>
   <link rel="preload" href="/fonts/pinyon-script-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/cormorant-garamond-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/share.css">
   <link rel="stylesheet" href="/nav.css">
   <link rel="stylesheet" href="/name-combo.css">
+  <script src="/event-info.js" defer></script>
   <script src="/photos.js" defer></script>
   <script src="/name-combo.js" defer></script>
   <script src="/gallery.js" defer></script>
@@ -42,7 +43,7 @@
     <section class="panel panel-head">
       <header>
         <h1 class="script share-title">Share your photos</h1>
-        <p class="caps">with Deanna &amp; Rohan</p>
+        <p class="caps" data-ev="with {hosts}">with the hosts</p>
       </header>
     </section>
 
@@ -52,12 +53,12 @@
       <p class="intro">Tick the photos you'd like to send. Nothing is sent until you press <strong>Send</strong>.</p>
       <div class="gallery-note">
         <p id="gallery-note-text">Photos you send also appear in the <a class="inline-link" data-link="gallery" href="/gallery">guest gallery</a>
-          for everyone at the wedding to enjoy. Your name isn't shown.</p>
+          for everyone at the event to enjoy. Your name isn't shown.</p>
         <div class="switch-row">
           <input id="just-couple" type="checkbox" role="switch" aria-describedby="just-couple-hint">
-          <label for="just-couple">Just for Deanna &amp; Rohan</label>
+          <label for="just-couple" data-ev="Just for {hosts}">Just for the hosts</label>
         </div>
-        <p id="just-couple-hint" class="switch-hint">When this is on, photos you send now go only to the couple, not the guest gallery.</p>
+        <p id="just-couple-hint" class="switch-hint">When this is on, photos you send now go only to the hosts, not the guest gallery.</p>
       </div>
 
       <!-- photos taken with the event camera, stored on this phone -->

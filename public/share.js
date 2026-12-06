@@ -175,7 +175,7 @@ function updateBar() {
   selCount.textContent = sel.length ? `${plural(sel.length, "photo")} selected` : "Nothing selected";
   sendBtn.textContent = sendable.length ? `Send ${sendable.length}` : "Send";
   sendBtn.setAttribute("aria-label", sendable.length
-    ? `Send ${plural(sendable.length, "photo")} to Deanna and Rohan` : "Send to Deanna and Rohan");
+    ? `Send ${plural(sendable.length, "photo")} to ${EventInfo.hosts()}` : `Send to ${EventInfo.hosts()}`);
   sendBtn.disabled = sendable.length === 0;
   saveBtn.disabled = gallery.length === 0;
   delBtn.disabled = sel.length === 0;
@@ -199,7 +199,7 @@ sendBtn.addEventListener("click", async () => {
     } catch { it.status = "unreadable"; }
     g.paint(key);
   }
-  announce(`Sending ${plural(galleryIds.length + library.length, "photo")} to Deanna and Rohan.`);
+  announce(`Sending ${plural(galleryIds.length + library.length, "photo")} to ${EventInfo.hosts()}.`);
   await Photos.send({ galleryIds, library, justCouple: $("just-couple").checked, album: Number($("album").value) || 0 });
   updateBar();
 });
@@ -236,7 +236,7 @@ saveBtn.addEventListener("click", async () => {
   const files = [];
   for (const [, it] of gallery) {
     const row = await Photos.galleryGet(it.id);
-    if (row) files.push(new File([row.blob], `deanna-rohan-${row.takenAt}.jpg`, { type: "image/jpeg" }));
+    if (row) files.push(new File([row.blob], `${EventInfo.slug()}-${row.takenAt}.jpg`, { type: "image/jpeg" }));
   }
   if (navigator.canShare?.({ files })) {
     try { await navigator.share({ files }); return; }
@@ -274,7 +274,7 @@ async function refreshPending() {
   const p = $("pending");
   if (n) { p.textContent = `${plural(n, "photo")} still sending. They'll finish when you have signal, even if you close this page.`; p.hidden = false; }
   else if (!p.textContent.includes("expired")) p.hidden = true;
-  if (lastPending && !n) announce("All photos sent to Deanna and Rohan. Thank you!");
+  if (lastPending && !n) announce(`All photos sent to ${EventInfo.hosts()}. Thank you!`);
   lastPending = n;
 }
 
@@ -298,6 +298,7 @@ async function loadSchedule() {
     const r = await fetch(`/api/event?e=${encodeURIComponent(Photos.EVENT)}`, { headers: { "x-guest-token": Photos.TOKEN } });
     if (!r.ok) throw new Error(r.status);
     schedule = await r.json();
+    EventInfo.use(schedule);
   } catch { /* offline: keep the link, and photos go by when they were taken */ }
   applySchedule();
   if (!schedule || $("album").options.length > 1) return;

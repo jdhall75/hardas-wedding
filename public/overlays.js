@@ -10,7 +10,14 @@ const FILTERS = [
   { id: "toast", label: "Champagne", short: "Toast" },
 ];
 
-const WEDDING = { surname: "Hardas", date: "12.13.2026" };
+// The event's words on the filters (camera.js sets them from event-info.js):
+// hosts "Maya & Theo", names ["Maya", "Theo"] one per glass, date "6.12.2027".
+const OVERLAY_TEXT = { hosts: "", names: [], date: "" };
+function setOverlayEvent({ hosts = "", date = "" } = {}) {
+  OVERLAY_TEXT.hosts = hosts;
+  OVERLAY_TEXT.names = hosts.split(/\s*(?:&|\+|\band\b|,)\s*/i).filter(Boolean).slice(0, 2);
+  OVERLAY_TEXT.date = date;
+}
 
 const CREAM = "#f6f1e7";
 const SCRIPT_FONT = '"Pinyon Script", cursive';
@@ -62,11 +69,18 @@ function drawCongrats(ctx, w, h) {
   halo(base * 0.03, 0.55, script);        // soft glow around the words
   halo(base * 0.008, 0.9, script);       // tight edge, keeps thin strokes crisp
 
-  // DEANNA & ROHAN in letter-spaced serif caps, with a fine rule either side
-  ctx.font = `${capsSize}px ${SERIF_FONT}`;
+  // the hosts in letter-spaced serif caps, with a fine rule either side
+  const who = OVERLAY_TEXT.hosts.toUpperCase();
+  if (!who) { ctx.restore(); return; }
+  // long names: shrink the caps until they fit between the rules
+  let capSz = capsSize;
+  ctx.font = `${capSz}px ${SERIF_FONT}`;
+  const room = w * 0.8 - capsSize * 6.8;
+  const wide = ctx.measureText(who).width + who.length * capSz * 0.32;
+  if (wide > room) { capSz *= room / wide; ctx.font = `${capSz}px ${SERIF_FONT}`; }
   let textW = 0;
   const caps = () => {
-    textW = spacedText(ctx, "DEANNA & ROHAN", w / 2, capsY, capsSize * 0.32);
+    textW = spacedText(ctx, who, w / 2, capsY, capSz * 0.32);
     const rule = Math.max(1, base * 0.0016);
     ctx.fillRect(w / 2 - textW / 2 - capsSize * 3.4, capsY - capsSize * 0.36, capsSize * 2.4, rule);
     ctx.fillRect(w / 2 + textW / 2 + capsSize * 1.0, capsY - capsSize * 0.36, capsSize * 2.4, rule);
@@ -169,8 +183,8 @@ const TOAST_ART = {
   src: "/art/toast-glasses.webp", width: 839, height: 1080,
   glasses: [                                   // centre of the etching on each bowl, and the glass's lean
     // measured from the champagne in each bowl: centre line and lean (dx/dy ≈ ±0.26)
-    { title: "Mr.", x: 232, y: 392, angle: 0.25, width: 144 },
-    { title: "Mrs.", x: 547, y: 392, angle: -0.25, width: 144 },
+    { x: 232, y: 392, angle: 0.25, width: 144 },
+    { x: 547, y: 392, angle: -0.25, width: 144 },
   ],
 };
 const toastImg = new Image();
@@ -192,11 +206,14 @@ function drawToast(ctx, w, h) {
   ctx.drawImage(toastImg, x, y, dw, dh);
   ctx.restore();
 
-  for (const g of TOAST_ART.glasses) etchGlass(ctx, x + g.x * s, y + g.y * s, g.angle, g.width * s, g.title);
+  // one host's name on each glass (both glasses get it when there's one name), the date under it
+  const names = OVERLAY_TEXT.names.length ? OVERLAY_TEXT.names : ["Cheers"];
+  TOAST_ART.glasses.forEach((g, i) =>
+    etchGlass(ctx, x + g.x * s, y + g.y * s, g.angle, g.width * s, names[i] ?? names[0], OVERLAY_TEXT.date));
 }
 
-/** "Mr. / Hardas / date", centred at (cx, cy), leaning with the glass, width-limited to the bowl. */
-function etchGlass(ctx, cx, cy, angle, maxW, title) {
+/** "Name / date", centred at (cx, cy), leaning with the glass, width-limited to the bowl. */
+function etchGlass(ctx, cx, cy, angle, maxW, name, date) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(angle);
@@ -214,11 +231,11 @@ function etchGlass(ctx, cx, cy, angle, maxW, title) {
     ctx.shadowColor = "rgba(70, 45, 10, 0.55)"; ctx.shadowBlur = u * 0.035; ctx.fillText(text, 0, y);
     ctx.shadowColor = "rgba(50, 30, 5, 0.85)"; ctx.shadowBlur = u * 0.012; ctx.fillText(text, 0, y);
   };
-  fit(title, SCRIPT_FONT, u * 0.38);
-  etch(title, -u * 0.32);
-  fit(WEDDING.surname, SCRIPT_FONT, u * 0.46);
-  etch(WEDDING.surname, u * 0.08);
-  ctx.font = `600 ${u * 0.13}px ${SERIF_FONT}`;
-  etch(WEDDING.date, u * 0.32);
+  fit(name, SCRIPT_FONT, u * 0.42);
+  etch(name, date ? -u * 0.02 : u * 0.08);
+  if (date) {
+    ctx.font = `600 ${u * 0.13}px ${SERIF_FONT}`;
+    etch(date, u * 0.28);
+  }
   ctx.restore();
 }

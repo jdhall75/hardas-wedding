@@ -501,6 +501,12 @@ addEventListener("orientationchange", applyTilt);
 new ResizeObserver(drawPreview).observe(frameEl);
 overlayFontsReady.then(drawPreview);
 
+// The hosts' names and the date on the filters (event-info.js)
+const overlayFromEvent = (info) => { setOverlayEvent({ hosts: info?.hosts || info?.title || "", date: info?.date || "" }); drawPreview(); };
+overlayFromEvent(EventInfo.info);
+document.addEventListener("eventinfo", (e) => overlayFromEvent(e.detail));
+EventInfo.load();
+
 // Swipe left / right on the viewfinder to change filter, like the phone camera apps
 let swipe = null;
 frameEl.addEventListener("pointerdown", (e) => { swipe = { x: e.clientX, y: e.clientY }; });

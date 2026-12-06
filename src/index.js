@@ -23,7 +23,7 @@
  *
  * Signed-in hosts (session cookie, no event yet):
  *   GET  /api/events/available?e=           -> {event, available, reason?}
- *   POST /api/events                        -> create {title, event, tz?}; you become its owner
+ *   POST /api/events                        -> create {title, event, hosts?, tz?}; you become its owner
  *
  *   GET  /api/admin/whoami?e=               -> your role for this event (master | owner | admin)
  *   GET  /api/admin/team?e=                 -> who can manage this event
@@ -36,6 +36,7 @@
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
  *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
  *   GET  /api/admin/functions?e=            -> schedule (+ guest counts) and the event's time zone
+ *   GET/PUT /api/admin/details?e=           -> {title, hosts}: the event's name and who guests share with
  *   PUT  /api/admin/timezone?e=             -> {tz: IANA name, or null for "each device's own"}
  *   POST /api/admin/functions?e=            -> add {name, startsAt, endsAt?, seating}
  *   PUT  /api/admin/function?e=&id=         -> edit
@@ -188,6 +189,8 @@ async function createEvent(request, db) {
   if (!title || title.length > 80) return json({ error: "Give the event a name (up to 80 characters)." }, 400);
   const tz = body?.tz ? cleanTimeZone(body.tz) : null;
   if (body?.tz && !tz) return json({ error: "unknown time zone" }, 400);
+  const hosts = cleanHosts(body?.hosts);
+  if (hosts === false) return json({ error: "Keep the hosts' names under 60 characters." }, 400);
   const owned = await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE login = ?1 AND role = 'owner'").bind(login).first();
   if (owned.n >= EVENTS_PER_HOST) return json({ error: `You can run up to ${EVENTS_PER_HOST} events.` }, 429);
   const free = await eventFree(db, body?.event);
@@ -195,8 +198,8 @@ async function createEvent(request, db) {
   const now = Date.now();
   try {
     await db.batch([
-      db.prepare("INSERT INTO events (event, guest_token, title, tz, created_by) VALUES (?1, ?2, ?3, ?4, ?5)")
-        .bind(free.event, newGuestToken(), title, tz, login),
+      db.prepare("INSERT INTO events (event, guest_token, title, hosts, tz, created_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+        .bind(free.event, newGuestToken(), title, hosts, tz, login),
       db.prepare("INSERT INTO admins (event, login, role, added_at, added_by) VALUES (?1, ?2, 'owner', ?3, ?2)")
         .bind(free.event, login, now),
     ]);
@@ -204,6 +207,32 @@ async function createEvent(request, db) {
     return json({ error: "That web address was just taken." }, 409);    // lost a race for the same name
   }
   return json({ ok: true, event: free.event, events: await eventsFor(db, login) }, 201);
+}
+
+/** Hosts' names: trimmed, null when blank, false when too long. */
+function cleanHosts(v) {
+  const h = String(v ?? "").trim().replace(/\s+/g, " ");
+  return !h ? null : h.length > 60 ? false : h;
+}
+
+/** What guest pages show: {title, hosts, tz}. */
+async function eventDetails(db, event) {
+  const r = await db.prepare("SELECT title, hosts, tz FROM events WHERE event = ?1").bind(event).first();
+  return { title: r?.title ?? null, hosts: r?.hosts ?? null, tz: r?.tz ?? null };
+}
+
+/** Owners and admins rename the event or change who guests share with. */
+async function saveDetails(request, db, event) {
+  const body = await request.json().catch(() => null);
+  const title = String(body?.title ?? "").trim().replace(/\s+/g, " ");
+  if (!title || title.length > 80) return json({ error: "Give the event a name (up to 80 characters)." }, 400);
+  const hosts = cleanHosts(body?.hosts);
+  if (hosts === false) return json({ error: "Keep the hosts' names under 60 characters." }, 400);
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()),
+    db.prepare("UPDATE events SET title = ?2, hosts = ?3 WHERE event = ?1").bind(event, title, hosts),
+  ]);
+  return json(await eventDetails(db, event));
 }
 
 async function getTimeZone(db, event) {
@@ -594,7 +623,7 @@ export default {
       // ---- PWA manifest with the event + token baked into start_url ----
       if (path === "/api/manifest" && method === "GET") {
         const tok = url.searchParams.get("token") || "";
-        return new Response(JSON.stringify(buildManifest(event, /^[a-z0-9]{20}$/i.test(tok) ? tok.toLowerCase() : "")), {
+        return new Response(JSON.stringify(buildManifest(event, /^[a-z0-9]{20}$/i.test(tok) ? tok.toLowerCase() : "", await eventDetails(db, event))), {
           headers: { "content-type": "application/manifest+json", "cache-control": "no-store" },
         });
       }
@@ -611,8 +640,8 @@ export default {
         switch (route) {
           case "GET /api/event": {
             const fns = await listFunctions(db, event);
-            const info = await db.prepare("SELECT title, tz FROM events WHERE event = ?1").bind(event).first();
-            return json({ functions: fns, galleryOpen: galleryOpen(fns), now: Date.now(), tz: info?.tz ?? null, title: info?.title ?? null });
+            const info = await eventDetails(db, event);
+            return json({ functions: fns, galleryOpen: galleryOpen(fns), now: Date.now(), ...info });
           }
           case "GET /api/search":
             return json({ results: await search(db, event, intParam(url.searchParams.get("f")), url.searchParams.get("q") ?? "") });
@@ -673,6 +702,8 @@ export default {
           case "GET /api/admin/stats": return json(await stats(db, event, fn, url.origin));
           case "GET /api/admin/functions": return json({ functions: await adminFunctions(db, event), tz: await getTimeZone(db, event) });
           case "PUT /api/admin/timezone": return setTimeZone(request, db, event);
+          case "GET /api/admin/details": return json(await eventDetails(db, event));
+          case "PUT /api/admin/details": return saveDetails(request, db, event);
           case "POST /api/admin/functions": return saveFunction(request, db, event, 0);
           case "PUT /api/admin/function": {
             const id = intParam(url.searchParams.get("id"));

@@ -670,6 +670,17 @@ test("self-serve: email accounts, password sign-in, and creating an event", asyn
   assert.equal((await req(`/api/admin/stats?e=test`, { headers: H })).status, 401);
   const ev = await (await guest(`/api/event?e=smith-jones-2027`, "smith-jones-2027")).json();
   assert.equal(ev.title, "Smith & Jones Wedding");
+  assert.equal(ev.hosts, null);
+
+  // details: rename, set the hosts; guests and the app manifest follow
+  assert.equal((await jsonReq(`/api/admin/details?e=smith-jones-2027`, "PUT", { title: "" }, H)).status, 400);
+  const det = await (await jsonReq(`/api/admin/details?e=smith-jones-2027`, "PUT", { title: "Ana & Ben's Wedding", hosts: " Ana  & Ben " }, H)).json();
+  assert.deepEqual([det.title, det.hosts], ["Ana & Ben's Wedding", "Ana & Ben"]);
+  const ev2 = await (await guest(`/api/event?e=smith-jones-2027`, "smith-jones-2027")).json();
+  assert.deepEqual([ev2.title, ev2.hosts], ["Ana & Ben's Wedding", "Ana & Ben"]);
+  const man = await (await req(`/api/manifest?e=smith-jones-2027`)).json();
+  assert.equal(man.name, "Ana & Ben's Wedding · Camera");
+  assert.equal(man.short_name, "Ana & Ben");
 
   // an owner can add a teammate by email; they sign up with that address and see the event
   assert.equal((await jsonReq(`/api/admin/team?e=smith-jones-2027`, "POST", { login: "Planner@Example.com" }, H)).status, 200);

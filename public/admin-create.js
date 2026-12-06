@@ -8,9 +8,12 @@ const Create = (() => {
   const title = $("ev-title"), slug = $("ev-slug"), note = $("ev-slug-note");
   const say = (text, err = false) => { msg.textContent = text; msg.classList.toggle("err", err); };
   const NOTE = note.textContent;
-  let slugEdited = false, timer, seq = 0;
+  let slugEdited = false, hostsEdited = false, timer, seq = 0;
+  const hostsIn = $("ev-hosts");
+  /** "Maya & Theo's Wedding" -> "Maya & Theo"; otherwise nothing to suggest */
+  const hostsFrom = (t) => (/^(.+?)['’]s\s+\S/.exec(t.trim())?.[1] ?? "");
 
-  /** "Deanna & Rohan's Wedding" -> "deanna-rohans-wedding" */
+  /** "Maya & Theo's Wedding" -> "maya-theos-wedding" */
   const slugify = (t) => t.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
     .replace(/&/g, " ").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
 
@@ -28,7 +31,11 @@ const Create = (() => {
   }
   const later = () => { clearTimeout(timer); timer = setTimeout(check, 250); };
 
-  title.addEventListener("input", () => { if (!slugEdited) { slug.value = slugify(title.value); later(); } });
+  title.addEventListener("input", () => {
+    if (!slugEdited) { slug.value = slugify(title.value); later(); }
+    if (!hostsEdited) hostsIn.value = hostsFrom(title.value);
+  });
+  hostsIn.addEventListener("input", () => { hostsEdited = hostsIn.value !== ""; });
   slug.addEventListener("input", () => {
     slugEdited = slug.value !== "";
     slug.value = slug.value.toLowerCase().replace(/[^a-z0-9-]/g, "-");
@@ -43,7 +50,7 @@ const Create = (() => {
     try {
       const r = await fetch("/api/events", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: title.value, event: slug.value, tz: $("ev-tz").value }),
+        body: JSON.stringify({ title: title.value, event: slug.value, hosts: hostsIn.value, tz: $("ev-tz").value }),
       });
       const j = await r.json().catch(() => ({}));
       if (r.status === 401) return Signin.leave("Your sign-in has ended. Sign in again to carry on.");
@@ -56,7 +63,7 @@ const Create = (() => {
 
   function open(login, { first = false } = {}) {
     form.reset();
-    slugEdited = false;
+    slugEdited = hostsEdited = false;
     note.textContent = NOTE; note.classList.remove("err");
     slug.setCustomValidity("");
     EventTime.fillZoneSelect($("ev-tz"), null);

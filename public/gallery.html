@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-ev-title="{title} · Everyone's photos">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-  <title>Deanna &amp; Rohan · Everyone's photos</title>
+  <title>Everyone's photos</title>
   <link rel="preload" href="/fonts/pinyon-script-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/cormorant-garamond-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
@@ -30,6 +30,7 @@
     main.gallery header .caps { font-size: 1rem; }
     #more-sentinel { height: 1px; }
   </style>
+  <script src="/event-info.js" defer></script>
   <script src="/photos.js" defer></script>
   <script src="/gallery.js" defer></script>
   <script src="/guest-gallery.js" defer></script>
@@ -50,12 +51,12 @@
     <section class="panel panel-head">
       <header>
         <h1 class="script share-title">Everyone's photos</h1>
-        <p class="caps">Deanna &amp; Rohan</p>
+        <p class="caps" data-ev="{title}"></p>
       </header>
     </section>
 
     <p id="locked" class="notice panel panel-note" hidden>Please scan the QR code at the venue to see the photos.</p>
-    <p id="closed" class="notice panel panel-note" hidden>The guest gallery has closed. Thank you for sharing your photos with Deanna &amp; Rohan!</p>
+    <p id="closed" class="notice panel panel-note" hidden>The guest gallery has closed. <span data-ev="Thank you for sharing your photos with {hosts}!">Thank you for sharing your photos!</span></p>
 
     <div id="app" hidden>
       <nav id="fn-tabs" class="fn-tabs" aria-label="Show photos from" hidden></nav>
@@ -64,7 +65,7 @@
       <div id="more-sentinel"></div>
       <nav class="photo-links even" aria-label="More">
         <a class="camera-link" data-link="camera" href="/camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-3.2l-1.6-2H8.8L7.2 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Event camera</span></a>
-        <a class="camera-link" data-link="share" href="/share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L7 8m5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>Share your photos with Deanna &amp; Rohan</span></a>
+        <a class="camera-link" data-link="share" href="/share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L7 8m5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span data-ev="Share your photos with {hosts}">Share your photos with the hosts</span></a>
         <a class="camera-link" data-link="seat" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/></svg><span>Home</span></a>
       </nav>
     </div>

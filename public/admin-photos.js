@@ -63,9 +63,9 @@
     onSelect: () => updateBar(),
   });
 
-  function flags(p) { return p.private ? "Couple only" : p.hidden ? "Hidden" : ""; }
+  function flags(p) { return p.private ? "Hosts only" : p.hidden ? "Hidden" : ""; }
   function flagsLong(p) {
-    if (p.private) return "Sent just for the couple: not in the guest gallery";
+    if (p.private) return "Sent just for the hosts: not in the guest gallery";
     return p.hidden ? "Hidden from the guest gallery" : "";
   }
   const labelOf = (p) => `${flags(p) ? flags(p) + " photo" : "Photo"}${p.uploader ? ` by ${p.uploader}` : ""}, taken at ${hhmm(p)}` +
@@ -259,7 +259,7 @@
     await Promise.all([worker(), worker(), worker(), worker()]);
     selCount.textContent = "Building zip…";
     await new Promise(requestAnimationFrame);
-    save(Zip.build(files), `deanna-rohan-photos-${keys.length}.zip`);
+    save(Zip.build(files), `${Admin.event || "event"}-photos-${keys.length}.zip`);
     g.announce(`Downloaded ${plural(keys.length, "photo")} as a zip file.`);
   }
 

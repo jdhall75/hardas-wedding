@@ -259,6 +259,7 @@ async function loadSchedule() {
     if (res.status === 403) return lockOut();
     if (!res.ok) return;
     schedule = await res.json();
+    EventInfo.use(schedule);
     scheduleFetched = Date.now();
     applySchedule();
   } catch (err) { console.warn("schedule failed", err); }

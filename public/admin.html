@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Wedding Admin</title>
+  <title>Hostlane Admin</title>
   <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/share.css">
@@ -145,7 +145,7 @@
         <summary>Use the admin token instead</summary>
         <form id="token-form" class="stack">
           <div><label class="caps" for="event">Event code</label>
-            <input id="event" required pattern="[a-z0-9][a-z0-9\-]{0,63}" placeholder="deanna-rohan" autocapitalize="off"></div>
+            <input id="event" required pattern="[a-z0-9][a-z0-9\-]{0,63}" placeholder="your-event" autocapitalize="off"></div>
           <div><label class="caps" for="token">Admin token</label>
             <input id="token" type="password" required autocomplete="current-password"></div>
           <button type="submit">Continue</button>
@@ -164,6 +164,9 @@
             <input id="ev-slug" required maxlength="64" pattern="[a-z0-9][a-z0-9\-]{2,63}" autocapitalize="off" spellcheck="false"
                    autocomplete="off" aria-describedby="ev-slug-note"></div>
           <p id="ev-slug-note" class="hint" role="status">Lowercase letters, numbers and dashes. Guests' links use it.</p></div>
+        <div><label class="caps" for="ev-hosts">Hosted by</label>
+          <input id="ev-hosts" maxlength="60" placeholder="Maya &amp; Theo" autocomplete="off" aria-describedby="ev-hosts-hint">
+          <p id="ev-hosts-hint" class="hint">Who guests send their photos to. You can change it later.</p></div>
         <div class="pv-fn"><label class="caps" for="ev-tz">Time zone of the venue</label>
           <select id="ev-tz"></select></div>
         <button id="ev-go" type="submit">Create event</button>
@@ -183,6 +186,20 @@
       <button id="new-event" type="button" class="link-btn" hidden>New event</button>
       <button id="sign-out" type="button" class="link-btn">Sign out</button>
     </div>
+    <section class="block" aria-labelledby="det-title">
+      <header><p class="caps">Event</p><h1 id="det-title">Details</h1></header>
+      <form id="det-form" class="stack">
+        <div><label class="caps" for="det-name">Event name</label>
+          <input id="det-name" required maxlength="80" aria-describedby="det-name-hint">
+          <p id="det-name-hint" class="hint">Heads the guest pages: "Welcome to …".</p></div>
+        <div><label class="caps" for="det-hosts">Hosted by</label>
+          <input id="det-hosts" maxlength="60" placeholder="Maya &amp; Theo" aria-describedby="det-hosts-hint">
+          <p id="det-hosts-hint" class="hint">Who guests send photos to: "Send to …", and on the camera filters. Leave blank to use the event name.</p></div>
+        <button id="det-save" type="submit">Save details</button>
+      </form>
+      <p id="det-status" class="caps" role="status" style="text-align:center"></p>
+    </section>
+
     <header><p class="caps">Admin</p><h1>Guest list</h1></header>
     <form id="f">
       <div><label class="caps" for="file">Main seating list (CSV)</label>
@@ -235,7 +252,7 @@
 
     <section class="block" aria-labelledby="fn-title">
       <header><p class="caps">Schedule</p><h1 id="fn-title">Functions</h1></header>
-      <p class="hint">Add each function of the wedding. The guest page follows the schedule: seat search during
+      <p class="hint">Add each part of the event (for a wedding: mehndi, sangeet, ceremony…). The guest page follows the schedule: seat search during
         functions with seating, photos the rest of the time. Photos are filed in an album for the function they were taken at. You can move them to another album.
         Times are in the event's time zone, set below.</p>
       <div class="row"><button id="fn-load" type="button" class="ghost">Load schedule</button></div>
@@ -413,6 +430,7 @@
   <script src="/admin-team.js"></script>
   <script src="/admin-signin.js"></script>
   <script src="/admin-create.js"></script>
+  <script src="/admin-details.js"></script>
   <script>
     // Admin: let sw-update.js reload only in the first seconds after opening (when a phone is
     // still on an older service worker), never later, so a half-filled form isn't lost.

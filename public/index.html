@@ -1,16 +1,17 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-ev-title="{title} · Find Your Seat">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f1e7">
   <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-  <title>Deanna &amp; Rohan · Find Your Seat</title>
+  <title>Find Your Seat</title>
   <link rel="preload" href="/fonts/pinyon-script-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/cormorant-garamond-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/slideshow.css">
+  <script src="/event-info.js" defer></script>
   <script src="/seat-view.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/slideshow.js" defer></script>
@@ -31,15 +32,11 @@
   <main>
     <!-- Box 1: the wording and the search -->
     <section class="panel panel-intro">
-      <!-- ✏️ Couple's names live here -->
+      <!-- the event's name comes from event-info.js -->
       <header>
         <p class="script welcome">Welcome</p>
-        <p class="caps">to the wedding of</p>
-        <h1>
-          <span class="script name">Deanna</span>
-          <span class="caps and">and</span>
-          <span class="script name">Rohan</span>
-        </h1>
+        <p class="caps">to</p>
+        <h1><span class="script name" data-ev="{title}"></span></h1>
       </header>
 
       <p id="fn-now" class="fn-now" hidden></p>
@@ -71,7 +68,7 @@
       </a>
       <a id="share-link" class="camera-link" href="/share">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L7 8m5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>
-        <span>Share your photos with Deanna &amp; Rohan</span>
+        <span data-ev="Share your photos with {hosts}">Share your photos</span>
       </a>
       <a id="gallery-link" class="camera-link" href="/gallery" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5"/><rect x="13.5" y="3" width="7.5" height="7.5"/><rect x="3" y="13.5" width="7.5" height="7.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5"/></svg>

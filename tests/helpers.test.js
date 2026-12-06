@@ -170,3 +170,10 @@ test("event time zone: valid names only; times shown and typed in the event's zo
   assert.equal(EventTime.fromInput("2027-03-14T12:00", LA), Date.UTC(2027, 2, 14, 19, 0));
   assert.equal(EventTime.zoneName(LA), "Pacific Time");
 });
+
+test("every browser script parses", async () => {
+  const { readdirSync } = await import("node:fs");
+  const { execFileSync } = await import("node:child_process");
+  for (const f of readdirSync("public").filter((f) => f.endsWith(".js")))
+    execFileSync(process.execPath, ["--check", `public/${f}`]);
+});

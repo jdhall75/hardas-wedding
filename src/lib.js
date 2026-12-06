@@ -227,12 +227,13 @@ export function isEventPhotoKey(event, key) {
 }
 
 /** PWA manifest whose start_url carries the event + token (iOS home-screen apps have their own storage). */
-export function buildManifest(event, token) {
+export function buildManifest(event, token, { title, hosts } = {}) {
   const q = `?e=${encodeURIComponent(event)}` + (token ? `&token=${encodeURIComponent(token)}` : "");
+  const who = hosts || title;
   return {
-    name: "Deanna & Rohan · Event Camera",
-    short_name: "D & R Camera",
-    description: "Take photos at the wedding and share them with the couple.",
+    name: `${title || who || "Event"} · Camera`,
+    short_name: who && who.length <= 12 ? who : "Event Camera",
+    description: `Take photos at the event and share them with ${who || "the hosts"}.`,
     id: "/camera",
     start_url: `/camera${q}`,
     scope: "/",
