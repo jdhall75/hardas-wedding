@@ -114,6 +114,19 @@
     .guest-list .missing { display: inline-block; margin: .3rem .4rem 0 0; padding: 0 .45rem; font-size: .85rem;
                            border: 1px solid #8a2c2c; color: #8a2c2c; }
     #hh-msg { white-space: pre-wrap; text-align: left; }
+    /* RSVP counts: one row per function */
+    .rsvp-summary table { width: 100%; border-collapse: collapse; margin-top: .5rem; text-align: left; }
+    .rsvp-summary th, .rsvp-summary td { padding: .45rem .5rem; border-bottom: 1px solid var(--line); }
+    .rsvp-summary td { text-align: right; }
+    .rsvp-summary th[scope=col] { text-align: right; font-weight: 600; font-size: .9rem; }
+    .rsvp-summary th[scope=col]:first-child { text-align: left; }
+    .rsvp-summary p { margin: .75rem 0 0; text-align: left; }
+    /* each household's reply on its card */
+    .guest-list .rsvp { margin-top: .35rem; }
+    .guest-list .rsvp-line { font-size: .92rem; display: block; }
+    .guest-list .rsvp-links { display: flex; gap: 1rem; margin-top: .3rem; font-size: .92rem; font-weight: 400; }
+    .guest-list .rsvp-links a, .guest-list .rsvp-links button { color: var(--forest); text-decoration: underline; text-underline-offset: 3px;
+      background: none; border: 0; padding: .25rem 0; font: inherit; cursor: pointer; flex: none; min-height: 0; }
 
     /* ---- Admin typography: built for data entry ----
        The guest pages use a display serif and a script; lovely for a welcome sign, slow to
@@ -266,6 +279,8 @@
             <option value="all">Everyone</option>
             <option value="no-email">No email</option>
             <option value="no-address">No mailing address</option>
+            <option value="replied">Replied</option>
+            <option value="no-reply">No reply yet</option>
           </select></div>
       </div>
       <p id="hh-status" class="caps" role="status" style="text-align:center"></p>
@@ -274,6 +289,27 @@
         <summary>Add a household</summary>
         <form id="hh-add-form" class="stack"></form>
       </details>
+    </section>
+
+    <!-- RSVPs: settings, counts per function, CSV (admin-rsvp.js); each household's reply is on its card above -->
+    <section class="block" aria-labelledby="rsvp-title">
+      <header><p class="caps">Replies</p><h1 id="rsvp-title">RSVPs</h1></header>
+      <p class="hint">Each household answers at its own link (copy it from their card in the invite list):
+        yes or no to each function, a meal, dietary needs, any plus-ones, and a note to you.</p>
+      <form id="rsvp-form" class="stack">
+        <div class="guest-fields">
+          <div class="wide"><label class="caps" for="rsvp-deadline">Reply by</label>
+            <input id="rsvp-deadline" type="date" aria-describedby="rsvp-deadline-hint">
+            <p class="hint" id="rsvp-deadline-hint">Replies close at the end of this day, venue time. Leave blank to keep them open.</p></div>
+          <div class="wide"><label class="caps" for="rsvp-meals">Meal choices, one per line</label>
+            <textarea id="rsvp-meals" rows="3" maxlength="400" aria-describedby="rsvp-meals-hint"></textarea>
+            <p class="hint" id="rsvp-meals-hint">Leave blank if guests don't choose a meal.</p></div>
+        </div>
+        <button type="submit">Save RSVP settings</button>
+      </form>
+      <p id="rsvp-status" class="caps" role="status" style="text-align:center"></p>
+      <div id="rsvp-summary" class="rsvp-summary" aria-live="polite"></div>
+      <div class="row" style="margin-top:.75rem"><button id="rsvp-export" type="button" class="ghost">Download RSVPs (CSV)</button></div>
     </section>
 
     <header><p class="caps">Seating</p><h1>Seating list</h1></header>
@@ -527,6 +563,7 @@
   <script src="/admin-form.js"></script>
   <script src="/admin-guests.js"></script>
   <script src="/admin-households.js"></script>
+  <script src="/admin-rsvp.js"></script>
   <script type="module" src="/seat-view.js"></script>
   <script src="/admin-preview.js" defer></script><!-- defer: runs after the seat-view module -->
   <script src="/admin-photos.js"></script>

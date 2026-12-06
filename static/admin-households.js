@@ -1,6 +1,7 @@
 // Admin: "Invite list". Households (one invitation each) with the people in them, an
 // email and a mailing address. Import from CSV, edit one at a time, download for printing.
-// Uses $, call, auth, Admin from admin.html; Gallery.twoTap; AdminForm.
+// Uses $, call, auth, Admin from admin.html; Gallery.twoTap; AdminForm; Schedule (for RSVP wording).
+// Each card also shows the household's RSVP and their personal link (/r/<token>).
 // The checks (an email that looks like one, unique names, length caps) are on the server,
 // in cleanHousehold() in src/lib/server/invites.js, shared by the CSV import and these forms.
 "use strict";
@@ -17,6 +18,19 @@ const Households = (() => {
   // Accent-insensitive matching, shared with the guest seat search (see admin-guests.js)
   let fold = (s) => s.toLowerCase();
   import("/shared/seat-match.js").then((m) => { fold = m.fold; render(); }).catch(() => {});
+  // How an answer reads ("Coming to Sangeet and Wedding"): shared with the guests' RSVP page
+  let Rsvp = null;
+  import("/shared/rsvp-text.js").then((m) => { Rsvp = m; render(); }).catch(() => {});
+
+  /** What the RSVP asks about: the schedule, or one stand-in (id 0) when there's none. */
+  const asked = () => (Schedule.fns?.length ? Schedule.fns : [{ id: 0, name: "the event" }]);
+  const rsvpUrl = (h) => `${location.origin}/r/${h.rsvpToken}`;
+  const dateText = (ms) => new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });
+
+  /** Every change to the list is announced, so the RSVP counts (admin-rsvp.js) stay current. */
+  function changed() {
+    document.dispatchEvent(new CustomEvent("admin:households", { detail: households }));
+  }
 
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -53,9 +67,11 @@ const Households = (() => {
     who.id = `hh-h-${h.id}`;
     who.textContent = h.name;
     const line = (text) => { const s = document.createElement("span"); s.className = "role"; s.textContent = text; who.append(s); };
-    line(h.people.map((p) => p.name).join(", ") + (h.plusOnes ? ` + ${plural(h.plusOnes, "guest")}` : ""));
+    line(h.people.map((p) => (p.kind === "plus_one" ? `${p.name} (their guest)` : p.name)).join(", ") +
+         (h.plusOnes ? ` · may bring ${plural(h.plusOnes, "guest")}` : ""));
     if (h.email || h.phone) line([h.email, h.phone].filter(Boolean).join(" · "));
     if (addressLine(h)) line(addressLine(h));
+    who.append(rsvpBlock(h));
     for (const [gap, text] of [[!h.email, "No email"], [!hasAddress(h), "No mailing address"]]) {
       if (!gap) continue;
       const tag = document.createElement("span");
@@ -79,13 +95,47 @@ const Households = (() => {
         const j = await call("DELETE", "household", undefined, null, { id: h.id }, { onError: (t) => (status.textContent = t) });
         if (!j) return;
         households = j.households;
-        render();
+        render(); changed();
         status.textContent = `Removed ${h.name}. ${summary()}`;
       },
     });
     actions.append(edit, del);
     li.append(who, actions);
     return li;
+  }
+
+  /** The household's reply: who's coming to what, their note, and their RSVP link. */
+  function rsvpBlock(h) {
+    const box = document.createElement("span");
+    box.className = "rsvp";
+    const add = (text) => { const s = document.createElement("span"); s.className = "role rsvp-line"; s.textContent = text; box.append(s); };
+    if (!h.rsvpAt) add("RSVP: no reply yet");
+    else {
+      const fns = asked();
+      const coming = Rsvp ? h.people.filter((p) => Rsvp.isComing(p.answers)).length : 0;
+      add(`RSVP ${dateText(h.rsvpAt)}: ${coming} of ${h.people.length} coming`);
+      if (Rsvp) {
+        for (const p of h.people) {
+          add(`${p.name}: ${Rsvp.answerText(p.answers, fns)}` + (Rsvp.isComing(p.answers) && p.meal ? ` · ${p.meal}` : "") +
+              (p.dietary ? ` · ${p.dietary}` : ""));
+        }
+      }
+      if (h.rsvpNote) add(`“${h.rsvpNote}”`);
+    }
+    // Their personal link, until invitations go out by email: open it, or copy it to send
+    const links = document.createElement("span");
+    links.className = "rsvp-links";
+    const open = document.createElement("a");
+    open.href = rsvpUrl(h); open.target = "_blank"; open.rel = "noopener noreferrer";
+    open.textContent = "Open RSVP";
+    const copy = button("Copy RSVP link", "");
+    copy.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(rsvpUrl(h)); status.textContent = `Copied ${h.name}'s RSVP link.`; }
+      catch { status.textContent = rsvpUrl(h); }    // no clipboard access: show it to copy by hand
+    });
+    links.append(open, copy);
+    box.append(links);
+    return box;
   }
 
   function editCard(h) {
@@ -110,6 +160,7 @@ const Households = (() => {
       const j = await call("PUT", "household", f.read(), null, { id: h.id }, { onError: (t) => (err.textContent = t) });
       if (!j) return;
       households = j.households;
+      changed();
       closeEdit(h.id);
       status.textContent = `Saved ${households.find((x) => x.id === h.id)?.name ?? ""}.`;
     });
@@ -138,6 +189,8 @@ const Households = (() => {
     const hits = households.filter((h) => {
       if (want === "no-email" && h.email) return false;
       if (want === "no-address" && hasAddress(h)) return false;
+      if (want === "replied" && !h.rsvpAt) return false;
+      if (want === "no-reply" && h.rsvpAt) return false;
       if (!words.length) return true;
       const hay = fold([h.name, ...h.people.map((p) => p.name), h.email, h.phone, h.city, h.region, h.postal].join(" "));
       return words.every((w) => hay.includes(w));
@@ -156,11 +209,11 @@ const Households = (() => {
 
   async function load() {
     editing = 0;
-    if (!Admin.event) { households = []; render(); return; }
+    if (!Admin.event) { households = []; render(); changed(); return; }
     const j = await call("GET", "households", undefined, null, {}, { onError: (t) => (status.textContent = t) });
     if (!j) return;
     households = j.households;
-    render();
+    render(); changed();
   }
 
   function report(ok, text) {
@@ -179,7 +232,7 @@ const Households = (() => {
     $("hh-file").value = "";
     households = j.households;
     find.value = ""; show.value = "all";
-    render();
+    render(); changed();
     report(true, `Imported ${plural(j.people, "guest")}: ${plural(j.added, "new household")}, ${plural(j.updated, "household")} updated.`);
   });
 
@@ -207,6 +260,7 @@ const Households = (() => {
     const j = await call("POST", "households", add.read(), null, {}, { onError: (t) => (addErr.textContent = t) });
     if (!j) return;
     households = j.households;
+    changed();
     for (const input of Object.values(add.inputs)) input.value = "";
     add.inputs.name.focus();
     render();
@@ -215,6 +269,7 @@ const Households = (() => {
 
   find.addEventListener("input", render);
   show.addEventListener("change", render);
+  Schedule.onChange(() => render());        // function names in the RSVP lines
   document.addEventListener("admin:event", () => { find.value = ""; show.value = "all"; msg.hidden = true; load(); });
 
   return { load };

@@ -827,3 +827,97 @@ test("invite list: import merges, add/edit/remove households, export for labels"
   assert.equal((await jsonReq(`/api/admin/household?e=other-ev&id=${rao.id}`, "PUT", { people: ["Z Z"] })).status, 404);
   assert.deepEqual((await list()).map((h) => h.name), ["The Rao Family"]);
 });
+
+test("RSVP: a household answers at its own link; hosts see answers, set meals and a reply-by day", async () => {
+  const E = "rsvp-ev";
+  await req(`/api/admin/households/import?e=${E}`, { method: "POST", headers: { ...AUTH, "content-type": "text/csv" },
+    body: "Guest,Household,Email,Plus-ones\nAsha Rao,The Raos,asha@example.com,1\nVikram Rao,The Raos,,\nJen Park,,jen@example.com,\n" });
+  const hh = async () => (await (await req(`/api/admin/households?e=${E}`, { headers: AUTH })).json()).households;
+  const raos = (await hh()).find((h) => h.name === "The Raos");
+  assert.match(raos.rsvpToken, /^[a-z0-9]{20}$/);
+  const rsvp = (body, token = raos.rsvpToken) => body === undefined
+    ? req(`/api/rsvp/${token}`)
+    : req(`/api/rsvp/${token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  // Unknown link
+  assert.equal((await rsvp(undefined, "x".repeat(20))).status, 404);
+  assert.equal((await rsvp(undefined, "short;drop")).status, 404);
+
+  // No schedule yet: one question about "the event"
+  let s = await (await rsvp()).json();
+  assert.deepEqual(s.functions.map((f) => f.id), [0]);
+  assert.deepEqual([s.household.name, s.household.plusOnes, s.repliedAt, s.meals], ["The Raos", 1, null, []]);
+
+  // Hosts add a schedule, meals and a reply-by day
+  const sg = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Sangeet", startsAt: Date.now() + 86400e3 })).json()).id;
+  const wd = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Wedding", startsAt: Date.now() + 2 * 86400e3, seating: true })).json()).id;
+  assert.equal((await jsonReq(`/api/admin/rsvp-settings?e=${E}`, "PUT", { deadline: "2099-01-01", meals: "Chicken\nVeg" })).status, 200);
+  assert.equal((await jsonReq(`/api/admin/rsvp-settings?e=${E}`, "PUT", { deadline: "soon" })).status, 400);
+  assert.equal((await req(`/api/admin/rsvp-settings?e=${E}`)).status, 401);
+  s = await (await rsvp()).json();
+  assert.deepEqual(s.functions.map((f) => f.name), ["Sangeet", "Wedding"]);
+  assert.deepEqual([s.meals, s.deadline, s.closed], [["Chicken", "Veg"], "2099-01-01", false]);
+  const [asha, vikram] = s.people;
+
+  // Incomplete reply refused with a reason
+  let r = await rsvp({ people: [{ id: asha.id, attending: { [sg]: true } }] });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /Asha Rao at Wedding/);
+
+  // Full reply with a plus-one
+  const reply = {
+    people: [{ id: asha.id, attending: { [sg]: true, [wd]: true }, meal: "Veg", dietary: "No nuts" },
+             { id: vikram.id, attending: { [sg]: false, [wd]: true }, meal: "Chicken" }],
+    plusOnes: [{ name: "Sam Lee", attending: { [sg]: false, [wd]: true }, meal: "Chicken" }],
+    note: "So happy for you!",
+  };
+  r = await rsvp(reply);
+  assert.equal(r.status, 200);
+  s = await r.json();
+  assert.ok(s.repliedAt > 0);
+  assert.deepEqual(s.people.map((p) => [p.name, p.kind, p.attending[sg], p.attending[wd], p.meal]),
+    [["Asha Rao", "invited", true, true, "Veg"], ["Vikram Rao", "invited", false, true, "Chicken"], ["Sam Lee", "plus_one", false, true, "Chicken"]]);
+
+  // Changing the reply keeps the plus-one (same id), and they can't add a second
+  const sam = s.people[2];
+  r = await rsvp({ ...reply, plusOnes: [{ id: sam.id, name: "Sam Lee", attending: { [sg]: true, [wd]: true }, meal: "Veg" }] });
+  s = await r.json();
+  assert.equal(s.people[2].id, sam.id);
+  assert.equal(s.people[2].meal, "Veg");
+  assert.equal((await rsvp({ ...reply, plusOnes: [reply.plusOnes[0], { name: "Two", attending: { [sg]: false, [wd]: false } }] })).status, 400);
+  // A plus-one who already has an invitation is refused
+  r = await rsvp({ ...reply, plusOnes: [{ name: "Jen Park", attending: { [sg]: false, [wd]: true }, meal: "Veg" }] });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /own invitation/);
+
+  // Hosts see it all; renaming a guest in the admin keeps her answers
+  let raos2 = (await hh()).find((h) => h.id === raos.id);
+  assert.equal(raos2.rsvpNote, "So happy for you!");
+  assert.deepEqual(raos2.people.map((p) => p.name), ["Asha Rao", "Vikram Rao", "Sam Lee"]);
+  await jsonReq(`/api/admin/household?e=${E}&id=${raos.id}`, "PUT", { name: "The Raos", people: ["Asha Rao-Mehta", "Vikram Rao"], plusOnes: 1 });
+  raos2 = (await hh()).find((h) => h.id === raos.id);
+  const renamed = raos2.people.find((p) => p.name === "Asha Rao-Mehta");
+  assert.equal(renamed.id, asha.id);
+  assert.deepEqual(renamed.answers, { [sg]: 1, [wd]: 1 });
+  assert.ok(raos2.people.some((p) => p.name === "Sam Lee" && p.kind === "plus_one"));   // the admin edit leaves plus-ones alone
+
+  // CSV for the caterer
+  r = await req(`/api/admin/rsvps.csv?e=${E}`, { headers: AUTH });
+  const rows = (await r.text()).trim().split("\r\n");
+  assert.equal(rows[0], "Household,Guest,Plus-one,Sangeet,Wedding,Meal,Dietary,Note,Replied");
+  assert.ok(rows.some((x) => x.startsWith("The Raos,Asha Rao-Mehta,,Yes,Yes,Veg,No nuts,So happy for you!,")), rows.join("\n"));
+  assert.ok(rows.some((x) => x.startsWith("Jen Park,Jen Park,,,,,,,")));
+
+  // Deleting a function drops its answers
+  await req(`/api/admin/function?e=${E}&id=${sg}`, { method: "DELETE", headers: AUTH });
+  s = await (await rsvp()).json();
+  assert.deepEqual(Object.keys(s.people[0].attending), [String(wd)]);
+
+  // After the reply-by day: read-only
+  await jsonReq(`/api/admin/rsvp-settings?e=${E}`, "PUT", { deadline: "2020-01-01", meals: "Chicken\nVeg" });
+  s = await (await rsvp()).json();
+  assert.equal(s.closed, true);
+  r = await rsvp(reply);
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).closed, true);
+});

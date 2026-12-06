@@ -16,6 +16,7 @@
   import SeatSearch from "#lib/guest/SeatSearch.svelte";
   import SeatCard from "#lib/guest/SeatCard.svelte";
   import Kiosk from "#lib/guest/Kiosk.svelte";
+  import Blooms from "#lib/guest/Blooms.svelte";
 
   // ---- who and where (read once; these pages render only in the browser) ----
   const { event, token: savedToken, urlWithoutToken } = readSession(page.url);
@@ -123,14 +124,7 @@
 </svelte:head>
 
 <!-- watercolor bouquets (the current theme's art) -->
-<img class="bloom bloom-tl" alt="" aria-hidden="true" decoding="async" fetchpriority="high"
-     src="/art/bloom/top-left-800.webp"
-     srcset="/art/bloom/top-left-800.webp 645w, /art/bloom/top-left-1400.webp 1129w"
-     sizes="(orientation: landscape) 52vh, 78vw" />
-<img class="bloom bloom-br" alt="" aria-hidden="true" decoding="async"
-     src="/art/bloom/bottom-right-800.webp"
-     srcset="/art/bloom/bottom-right-800.webp 664w, /art/bloom/bottom-right-1400.webp 1162w"
-     sizes="(orientation: landscape) 56vh, 82vw" />
+<Blooms />
 
 <main>
   <!-- Box 1: the welcome and the search -->

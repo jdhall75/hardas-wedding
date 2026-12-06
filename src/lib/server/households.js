@@ -14,18 +14,35 @@ import { cleanHousehold, parseInviteCsv, householdsCsv, CONTACT_FIELDS, MAX_HOUS
 
 const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
-/** Every household with its people, sorted by name. Contact fields come back as "" when empty. */
+/**
+ * Every household with its people, sorted by name. Contact fields come back as "" when empty.
+ * Each person carries their RSVP: kind ("invited" or "plus_one"), meal, dietary, and
+ * answers {functionId: 1 | 0} (missing = not answered). The household carries rsvpAt
+ * (ms, or null before they reply), rsvpNote and rsvpToken (their link: /r/<token>).
+ */
 export async function list(db, event) {
-  const [{ results: hs }, { results: ps }] = await db.batch([
-    db.prepare(`SELECT id, name, ${CONTACT_FIELDS.join(", ")}, plus_ones FROM households WHERE event = ?1`).bind(event),
-    db.prepare("SELECT id, household_id, name FROM people WHERE event = ?1 ORDER BY position, id").bind(event),
+  const [{ results: hs }, { results: ps }, { results: rs }] = await db.batch([
+    db.prepare(`SELECT id, name, ${CONTACT_FIELDS.join(", ")}, plus_ones, rsvp_token, rsvp_at, rsvp_note FROM households WHERE event = ?1`).bind(event),
+    db.prepare("SELECT id, household_id, name, kind, meal, dietary FROM people WHERE event = ?1 " +
+               "ORDER BY kind = 'plus_one', position, id").bind(event),
+    db.prepare("SELECT r.person_id, r.function_id, r.attending FROM rsvps r JOIN people p ON p.id = r.person_id WHERE p.event = ?1").bind(event),
   ]);
+  const answers = new Map();
+  for (const r of rs) {
+    if (!answers.has(r.person_id)) answers.set(r.person_id, {});
+    answers.get(r.person_id)[r.function_id] = r.attending;
+  }
   const byHousehold = new Map(hs.map((h) => [h.id, []]));
-  for (const p of ps) byHousehold.get(p.household_id)?.push({ id: p.id, name: p.name });
+  for (const p of ps) {
+    byHousehold.get(p.household_id)?.push({
+      id: p.id, name: p.name, kind: p.kind, meal: p.meal ?? "", dietary: p.dietary ?? "", answers: answers.get(p.id) ?? {},
+    });
+  }
   return hs
     .map((h) => ({
       id: h.id, name: h.name, plusOnes: h.plus_ones, people: byHousehold.get(h.id),
       ...Object.fromEntries(CONTACT_FIELDS.map((f) => [f, h[f] ?? ""])),
+      rsvpToken: h.rsvp_token, rsvpAt: h.rsvp_at ?? null, rsvpNote: h.rsvp_note ?? "",
     }))
     .sort((a, b) => order.compare(a.name, b.name));
 }
@@ -97,9 +114,10 @@ export async function importCsv(request, db, event) {
 }
 
 /**
- * Add a household (id = 0) or edit one: its name, contact details and the people in it.
- * People are matched by name, so renaming "Asha Rao" to "Asha Rao-Mehta" is a remove and
- * an add (fine until RSVPs exist; phase 2 sends person ids to keep answers attached).
+ * Add a household (id = 0) or edit one: its name, contact details and the people the hosts
+ * invited (plus-ones are the household's own, managed on their RSVP).
+ * Editing keeps answers attached: a name that's still listed keeps its person; a changed
+ * name takes over a removed one in order (renaming "Asha Rao" to "Asha Rao-Mehta" keeps her RSVP).
  */
 export async function save(request, db, event, id) {
   const body = await request.json().catch(() => null);
@@ -107,9 +125,13 @@ export async function save(request, db, event, id) {
   const { household: h, error } = cleanHousehold(body);
   if (error) return json({ error }, 400);
 
+  let current = [];   // the household's invited people now, in order
   if (id) {
     const old = await db.prepare("SELECT 1 FROM households WHERE event = ?1 AND id = ?2").bind(event, id).first();
     if (!old) return json({ error: "household not found" }, 404);
+    ({ results: current } = await db.prepare(
+      "SELECT id, search_key FROM people WHERE event = ?1 AND household_id = ?2 AND kind = 'invited' ORDER BY position, id",
+    ).bind(event, id).all());
   } else {
     const n = (await db.prepare("SELECT COUNT(*) AS n FROM households WHERE event = ?1").bind(event).first()).n;
     if (n >= MAX_HOUSEHOLDS) return json({ error: `at most ${MAX_HOUSEHOLDS} households per event` }, 400);
@@ -121,37 +143,63 @@ export async function save(request, db, event, id) {
   if (clash) return json({ error: `There's already a household called '${clash.name}'.` }, 409);
   const keys = h.people.map((p) => p.searchKey);
   const elsewhere = await db.prepare(
-    `SELECT p.name, hh.name AS household FROM people p JOIN households hh ON hh.id = p.household_id ` +
-    `WHERE p.event = ?1 AND p.household_id != ?2 AND p.search_key IN (${keys.map((_, i) => `?${i + 3}`).join(", ")}) LIMIT 1`,
+    `SELECT p.name, p.kind, hh.name AS household FROM people p JOIN households hh ON hh.id = p.household_id ` +
+    `WHERE p.event = ?1 AND (p.household_id != ?2 OR p.kind != 'invited') ` +
+    `AND p.search_key IN (${keys.map((_, i) => `?${i + 3}`).join(", ")}) LIMIT 1`,
   ).bind(event, id, ...keys).first();
   if (elsewhere) {
-    return json({ error: `'${elsewhere.name}' is already in ${elsewhere.household}. Remove them there first, or add a middle initial to tell them apart.` }, 409);
+    return json({ error: elsewhere.kind === "plus_one"
+      ? `'${elsewhere.name}' is already coming as a plus-one with ${elsewhere.household}.`
+      : `'${elsewhere.name}' is already in ${elsewhere.household}. Remove them there first, or add a middle initial to tell them apart.` }, 409);
   }
 
   const set = CONTACT_FIELDS.map((f, i) => `${f} = ?${i + 5}`).join(", ");
   const contact = CONTACT_FIELDS.map((f) => nul(h[f]));
-  const stmts = id
-    ? [
-        db.prepare(`UPDATE households SET name = ?3, name_key = ?4, ${set}, plus_ones = ?13 WHERE event = ?1 AND id = ?2`)
-          .bind(event, id, h.name, h.nameKey, ...contact, h.plusOnes),
-        // people no longer listed leave the household
-        db.prepare(`DELETE FROM people WHERE event = ?1 AND household_id = ?2 AND search_key NOT IN (${keys.map((_, i) => `?${i + 3}`).join(", ")})`)
-          .bind(event, id, ...keys),
-      ]
-    : [
-        ensureEvent(db, event),
-        db.prepare(`INSERT INTO households (event, name, name_key, ${CONTACT_FIELDS.join(", ")}, plus_ones, rsvp_token, created_at) ` +
-                   `VALUES (?1, ?2, ?3, ${CONTACT_FIELDS.map((_, i) => `?${i + 4}`).join(", ")}, ?12, ?13, ?14)`)
-          .bind(event, h.name, h.nameKey, ...contact, h.plusOnes, newGuestToken(), Date.now()),
-      ];
-  await db.batch([...stmts, ...h.people.map((p, i) => upsertPerson(db, event, h.nameKey, p, i))]);
+  if (!id) {
+    await db.batch([
+      ensureEvent(db, event),
+      db.prepare(`INSERT INTO households (event, name, name_key, ${CONTACT_FIELDS.join(", ")}, plus_ones, rsvp_token, created_at) ` +
+                 `VALUES (?1, ?2, ?3, ${CONTACT_FIELDS.map((_, i) => `?${i + 4}`).join(", ")}, ?12, ?13, ?14)`)
+        .bind(event, h.name, h.nameKey, ...contact, h.plusOnes, newGuestToken(), Date.now()),
+      ...h.people.map((p, i) => upsertPerson(db, event, h.nameKey, p, i)),
+    ]);
+  } else {
+    // Match the new list to the people already there: same name = same person; then pair
+    // the leftovers in order as renames; anyone still left over is removed or added.
+    const byKey = new Map(current.map((c) => [c.search_key, c]));
+    const kept = new Set(h.people.filter((p) => byKey.has(p.searchKey)).map((p) => byKey.get(p.searchKey).id));
+    const freed = current.filter((c) => !kept.has(c.id));
+    const stmts = [
+      db.prepare(`UPDATE households SET name = ?3, name_key = ?4, ${set}, plus_ones = ?13 WHERE event = ?1 AND id = ?2`)
+        .bind(event, id, h.name, h.nameKey, ...contact, h.plusOnes),
+    ];
+    h.people.forEach((p, i) => {
+      const same = byKey.get(p.searchKey);
+      const reuse = same ?? freed.shift();
+      if (reuse) {
+        stmts.push(db.prepare("UPDATE people SET name = ?3, search_key = ?4, position = ?5 WHERE event = ?1 AND id = ?2")
+          .bind(event, reuse.id, p.name, p.searchKey, i));
+      } else {
+        stmts.push(upsertPerson(db, event, h.nameKey, p, i));
+      }
+    });
+    for (const gone of freed) stmts.unshift(...deletePerson(db, event, gone.id));   // before the renames, which may reuse their names
+    await db.batch(stmts);
+  }
 
   const row = await db.prepare("SELECT id FROM households WHERE event = ?1 AND name_key = ?2").bind(event, h.nameKey).first();
   return json({ ok: true, id: row?.id ?? id, households: await list(db, event) });
 }
 
+/** A person and their answers (D1 enforces ON DELETE CASCADE, but saying it keeps this obvious). */
+const deletePerson = (db, event, personId) => [
+  db.prepare("DELETE FROM rsvps WHERE person_id = ?1").bind(personId),
+  db.prepare("DELETE FROM people WHERE event = ?1 AND id = ?2").bind(event, personId),
+];
+
 export async function remove(db, event, id) {
-  const [, gone] = await db.batch([
+  const [, , gone] = await db.batch([
+    db.prepare("DELETE FROM rsvps WHERE person_id IN (SELECT id FROM people WHERE event = ?1 AND household_id = ?2)").bind(event, id),
     db.prepare("DELETE FROM people WHERE event = ?1 AND household_id = ?2").bind(event, id),
     db.prepare("DELETE FROM households WHERE event = ?1 AND id = ?2").bind(event, id),
   ]);

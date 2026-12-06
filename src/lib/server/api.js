@@ -42,6 +42,8 @@
  *   POST /api/admin/households/import?e=    -> merge an invite-list CSV in
  *   POST /api/admin/households?e=           -> add one; PUT /api/admin/household?e=&id= edits; DELETE removes
  *   GET  /api/admin/households.csv?e=       -> download the list for printers and address labels
+ *   RSVPs (see rsvps.js): GET/POST /api/rsvp/<token> for the household's own link;
+ *   GET/PUT /api/admin/rsvp-settings?e= (reply-by day, meals); GET /api/admin/rsvps.csv?e=
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
  *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
  *   GET  /api/admin/functions?e=            -> schedule (+ guest counts) and the event's time zone
@@ -69,6 +71,7 @@ import {
   cleanTimeZone, json,
 } from "./util.js";
 import * as Households from "./households.js";
+import * as Rsvps from "./rsvps.js";
 import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeAccount, eventsFor } from "./auth.js";
 
 // Only the default export may live in this file: Workers treat named
@@ -677,6 +680,10 @@ export default {
       if (path === "/api/events/available" && method === "GET") return eventAvailable(request, db, url);
       if (path === "/api/events" && method === "POST") return createEvent(request, db);
 
+      // ---- a household's RSVP: its own link's token is the key (no event slug, no sign-in) ----
+      const rsvpMatch = /^\/api\/rsvp\/([^/]+)$/.exec(path);
+      if (rsvpMatch) return Rsvps.handle(request, db, method, rsvpMatch[1].toLowerCase());
+
       const event = normalizeEvent(url.searchParams.get("e") || env.DEFAULT_EVENT);
       if (!event) return json({ error: "missing or invalid event (?e=)" }, 400);
 
@@ -761,6 +768,9 @@ export default {
           case "POST /api/admin/upload": return upload(request, db, event, fn, url.origin);
           case "GET /api/admin/stats": return json(await stats(db, event, fn, url.origin));
           case "GET /api/admin/households": return json({ households: await Households.list(db, event) });
+          case "GET /api/admin/rsvp-settings": return json(await Rsvps.getSettings(db, event));
+          case "PUT /api/admin/rsvp-settings": return Rsvps.putSettings(request, db, event);
+          case "GET /api/admin/rsvps.csv": return Rsvps.exportCsv(db, event);
           case "GET /api/admin/households.csv": return Households.exportCsv(db, event);
           case "POST /api/admin/households/import": return Households.importCsv(request, db, event);
           case "POST /api/admin/households": return Households.save(request, db, event, 0);
@@ -797,6 +807,8 @@ export default {
             await db.batch([
               db.prepare("DELETE FROM functions WHERE event = ?1 AND id = ?2").bind(event, id),
               db.prepare("DELETE FROM guests WHERE event = ?1 AND function_id = ?2").bind(event, id),
+              // and the RSVP answers for it
+              db.prepare("DELETE FROM rsvps WHERE function_id = ?2 AND person_id IN (SELECT id FROM people WHERE event = ?1)").bind(event, id),
               // its photos go back to following the time they were taken
               db.prepare("UPDATE photos SET function_id = NULL WHERE event = ?1 AND function_id = ?2").bind(event, id),
             ]);

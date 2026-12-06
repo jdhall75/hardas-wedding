@@ -37,3 +37,19 @@ export function currentFunction(fns, now = Date.now()) {
   for (const f of fns) if (f.startsAt <= now) cur = f;
   return cur;
 }
+
+/** "Saturday, December 12, 6:00 PM" in the event's time zone ("" when there's no time). */
+export function whenText(ms, tz) {
+  if (ms == null) return "";
+  const opts = { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" };
+  try { return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: tz || undefined }).format(ms); }
+  catch { return new Intl.DateTimeFormat("en-US", opts).format(ms); }
+}
+
+/** A calendar day "2026-11-15" as "November 15, 2026" (no time zone: it's a date, not a moment). */
+export function dayText(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || "");
+  if (!m) return "";
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" })
+    .format(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+}

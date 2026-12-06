@@ -229,3 +229,61 @@ test("householdsCsv: one row per household; formula-looking cells are defused", 
   assert.equal(out, "Household,Guests,Email,Phone,Address 1,Address 2,City,State,ZIP,Country,Plus-ones\r\n" +
     "The Raos,Asha Rao & Vikram Rao,a@b.co,,12 Elm St,,Marshall,VA,20115,,1\r\n");
 });
+
+// ---- RSVPs (src/lib/server/rsvp.js) ----
+import { cleanRsvpSettings, todayIn, rsvpClosed, cleanRsvp, rsvpCsv } from "../src/lib/server/rsvp.js";
+
+test("cleanRsvpSettings: date format, meal list from lines, limits", () => {
+  assert.deepEqual(cleanRsvpSettings({ deadline: "2026-11-15", meals: "Chicken\n  Fish \n\nChicken" }).settings,
+    { deadline: "2026-11-15", meals: ["Chicken", "Fish"] });
+  assert.deepEqual(cleanRsvpSettings({}).settings, { deadline: null, meals: [] });
+  assert.match(cleanRsvpSettings({ deadline: "11/15/2026" }).error, /2026-11-15/);
+  assert.match(cleanRsvpSettings({ meals: Array.from({ length: 9 }, (_, i) => `M${i}`) }).error, /at most 8/);
+});
+
+test("rsvpClosed: the reply-by day ends at midnight in the event's zone (or everywhere, with none)", () => {
+  // 2026-11-16 03:00 UTC = Nov 15, 10pm in New York; already Nov 16 in London
+  const t = Date.UTC(2026, 10, 16, 3, 0);
+  assert.equal(todayIn("America/New_York", t), "2026-11-15");
+  assert.equal(rsvpClosed("2026-11-15", "America/New_York", t), false);
+  assert.equal(rsvpClosed("2026-11-15", "Europe/London", t), true);
+  assert.equal(rsvpClosed("2026-11-15", null, t), false);              // still Nov 15 somewhere (UTC-12)
+  assert.equal(rsvpClosed("2026-11-15", null, Date.UTC(2026, 10, 16, 12, 1)), true);
+  assert.equal(rsvpClosed(null, "America/New_York", t), false);
+});
+
+test("cleanRsvp: every person answers every function; meals for those coming; plus-ones limited", () => {
+  const ctx = { people: [{ id: 1, name: "Asha Rao" }, { id: 2, name: "Vikram Rao" }],
+    functions: [{ id: 10, name: "Sangeet" }, { id: 11, name: "Wedding" }], meals: ["Chicken", "Veg"], plusOnes: 1, plusOneIds: [7] };
+  const ok = cleanRsvp({
+    people: [{ id: 1, attending: { 10: true, 11: true }, meal: "Veg", dietary: " no nuts " }, { id: 2, attending: { 10: false, 11: false }, meal: "Chicken" }],
+    plusOnes: [{ id: 7, name: "Sam  Lee", attending: { 10: false, 11: true }, meal: "Chicken" }], note: "  Can't wait ",
+  }, ctx).answer;
+  assert.deepEqual(ok.people, [{ id: 1, attending: { 10: 1, 11: 1 }, meal: "Veg", dietary: "no nuts" },
+                               { id: 2, attending: { 10: 0, 11: 0 }, meal: "", dietary: "" }]);   // not coming: no meal kept
+  assert.deepEqual(ok.plusOnes[0], { id: 7, name: "Sam Lee", searchKey: "sam lee", attending: { 10: 0, 11: 1 }, meal: "Chicken", dietary: "" });
+  assert.equal(ok.note, "Can't wait");
+
+  const base = { people: [{ id: 1, attending: { 10: true, 11: true }, meal: "Veg" }, { id: 2, attending: { 10: false, 11: false } }] };
+  assert.match(cleanRsvp({ people: [{ id: 1, attending: { 10: true } }] }, ctx).error, /Asha Rao at Wedding/);
+  assert.match(cleanRsvp({ people: [{ id: 1, attending: { 10: true, 11: false } }, base.people[1]] }, ctx).error, /meal for Asha Rao/);
+  assert.match(cleanRsvp({ ...base, plusOnes: [{ name: "A" , attending: { 10: false, 11: false } }, { name: "B", attending: { 10: false, 11: false } }] }, ctx).error, /up to 1 guest/);
+  assert.match(cleanRsvp({ ...base, plusOnes: [{ name: "", attending: {} }] }, ctx).error, /name for guest 1/);
+  assert.match(cleanRsvp({ ...base, plusOnes: [{ name: "asha rao", attending: {} }] }, ctx).error, /already on this reply/);
+  assert.equal(cleanRsvp({ ...base, plusOnes: [{ id: 99, name: "New", attending: { 10: false, 11: false } }] }, ctx).answer.plusOnes[0].id, null);
+  assert.match(cleanRsvp({ ...base, plusOnes: [{ name: "X" }] }, { ...ctx, plusOnes: 0 }).error, /doesn't include extra guests/);
+  // no schedule: one question, no meals asked
+  const one = cleanRsvp({ people: [{ id: 1, attending: { 0: true }, meal: "anything" }] },
+    { people: [{ id: 1, name: "A B" }], functions: [{ id: 0, name: "the event" }], meals: [], plusOnes: 0, plusOneIds: [] });
+  assert.deepEqual(one.answer.people[0], { id: 1, attending: { 0: 1 }, meal: "", dietary: "" });
+});
+
+test("rsvpCsv: a row per person with an answer column per function", () => {
+  const out = rsvpCsv([{ name: "The Raos", rsvpNote: "See you!", rsvpAt: Date.UTC(2026, 10, 1),
+    people: [{ name: "Asha Rao", kind: "invited", answers: { 10: 1, 11: 0 }, meal: "Veg", dietary: "" },
+             { name: "Sam Lee", kind: "plus_one", answers: {}, meal: "", dietary: "" }] }],
+    [{ id: 10, name: "Sangeet" }, { id: 11, name: "Wedding" }]);
+  assert.equal(out, "Household,Guest,Plus-one,Sangeet,Wedding,Meal,Dietary,Note,Replied\r\n" +
+    "The Raos,Asha Rao,,Yes,No,Veg,,See you!,2026-11-01T00:00:00.000Z\r\n" +
+    "The Raos,Sam Lee,Yes,,,,,See you!,2026-11-01T00:00:00.000Z\r\n");
+});
