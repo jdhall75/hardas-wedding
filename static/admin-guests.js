@@ -1,6 +1,6 @@
 // Admin: "Manage guests". Edit, remove or add one guest at a time on any seating list,
 // without uploading the whole CSV again.
-// Uses $, call, Admin from admin.html; Schedule from admin-functions.js; Gallery.twoTap.
+// Uses $, call, Admin from admin.html; Schedule from admin-functions.js; Gallery.twoTap; AdminForm.
 // The checks (name required, no duplicate on a list, length caps) live on the server,
 // in guestRow() in src/lib/server/util.js: the same rules as a CSV upload.
 "use strict";
@@ -24,59 +24,16 @@ const Guests = (() => {
   /** "Table 3 · Seat 2 · Smith family": the second line of a guest's card. */
   const placeText = (g) => [g.table, g.seat && `Seat ${g.seat}`, g.party].filter(Boolean).join(" · ");
 
-  /**
-   * The four inputs for a guest (used by the edit card and the add form).
-   * Returns the box to insert, read() for the typed values, and the name input for focusing.
-   */
-  function fields(g, prefix) {
-    const box = document.createElement("div");
-    box.className = "guest-fields";
-    const inputs = {};
-    const spec = [
-      ["name", "Name", { required: true, maxLength: 120, autocapitalize: "words", wide: true }],
-      ["table", "Table", { required: true, maxLength: 80, list: "gl-tables" }],
-      ["seat", "Seat", { maxLength: 20 }],
-      ["party", "Party", { maxLength: 80, wide: true }],
-    ];
-    for (const [key, label, opt] of spec) {
-      const wrap = document.createElement("div");
-      if (opt.wide) wrap.className = "wide";
-      const lab = document.createElement("label");
-      lab.className = "caps";
-      lab.htmlFor = `${prefix}-${key}`;
-      lab.textContent = label;
-      const input = document.createElement("input");
-      input.id = `${prefix}-${key}`;
-      input.value = g[key] ?? "";
-      input.required = !!opt.required;
-      input.maxLength = opt.maxLength;
-      if (!opt.required && opt.wide) input.placeholder = "Optional";   // in the box, so the labels stay on one line (Seat is too narrow for it)
-      input.autocomplete = "off";
-      input.spellcheck = false;
-      if (opt.autocapitalize) input.setAttribute("autocapitalize", opt.autocapitalize);
-      if (opt.list) input.setAttribute("list", opt.list);  // suggests table names already on the list
-      inputs[key] = input;
-      wrap.append(lab, input);
-      box.append(wrap);
-    }
-    const read = () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()]));
-    return { box, read, inputs };
-  }
-
-  /** A paragraph under a form for the server's reason when a save is refused. */
-  function errorLine() {
-    const p = document.createElement("p");
-    p.className = "guest-err";
-    p.setAttribute("role", "alert");
-    return p;
-  }
-
-  function button(text, cls, type = "button") {
-    const b = document.createElement("button");
-    b.type = type; b.textContent = text;
-    if (cls) b.className = cls;
-    return b;
-  }
+  // The four inputs for a guest (the edit card and the add form), built by admin-form.js.
+  // Seat is a short box, so only Party gets the "Optional" hint.
+  const GUEST_FIELDS = [
+    ["name", "Name", { required: true, maxLength: 120, autocapitalize: "words", wide: true }],
+    ["table", "Table", { required: true, maxLength: 80, list: "gl-tables" }],
+    ["seat", "Seat", { maxLength: 20 }],
+    ["party", "Party", { maxLength: 80, wide: true, placeholder: "Optional" }],
+  ];
+  const fields = (g, prefix) => AdminForm.fields(GUEST_FIELDS, g, prefix);
+  const { errorLine, button } = AdminForm;
 
   /** Take a fresh list from the server (every change returns the whole list, already sorted). */
   function use(next) {

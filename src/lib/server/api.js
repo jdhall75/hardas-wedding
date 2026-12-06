@@ -37,6 +37,11 @@
  *   POST /api/admin/guests?e=&f=            -> add one guest {name, table, seat?, party?}
  *   PUT  /api/admin/guest?e=&id=            -> edit one guest (same body)
  *   DELETE /api/admin/guest?e=&id=          -> remove one guest
+ *   Invite list (households with email and mailing address; see households.js):
+ *   GET  /api/admin/households?e=           -> every household and its people
+ *   POST /api/admin/households/import?e=    -> merge an invite-list CSV in
+ *   POST /api/admin/households?e=           -> add one; PUT /api/admin/household?e=&id= edits; DELETE removes
+ *   GET  /api/admin/households.csv?e=       -> download the list for printers and address labels
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
  *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
  *   GET  /api/admin/functions?e=            -> schedule (+ guest counts) and the event's time zone
@@ -61,23 +66,14 @@ import {
   newGuestToken, safeEqual, guestUrl,
   MAX_PHOTO_BYTES, PHOTO_PAGE_SIZE, isJpeg, photoKey, cleanUploader, isEventPhotoKey, buildManifest,
   MAX_FUNCTIONS, GALLERY_OPEN_DAYS, parseFunctionInput, functionRange, functionWindow, functionTaken, thumbKeyFor,
-  cleanTimeZone,
+  cleanTimeZone, json,
 } from "./util.js";
+import * as Households from "./households.js";
 import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeAccount, eventsFor } from "./auth.js";
 
 // Only the default export may live in this file: Workers treat named
 // exports of the entry module as additional entrypoints.
 
-function json(payload, status = 200) {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-    },
-  });
-}
 
 const intParam = (v, dflt = 0) => (/^\d{1,9}$/.test(v ?? "") ? Number(v) : dflt);
 
@@ -764,6 +760,16 @@ export default {
           }
           case "POST /api/admin/upload": return upload(request, db, event, fn, url.origin);
           case "GET /api/admin/stats": return json(await stats(db, event, fn, url.origin));
+          case "GET /api/admin/households": return json({ households: await Households.list(db, event) });
+          case "GET /api/admin/households.csv": return Households.exportCsv(db, event);
+          case "POST /api/admin/households/import": return Households.importCsv(request, db, event);
+          case "POST /api/admin/households": return Households.save(request, db, event, 0);
+          case "PUT /api/admin/household":
+          case "DELETE /api/admin/household": {
+            const id = intParam(url.searchParams.get("id"));
+            if (!id) return json({ error: "missing id" }, 400);
+            return method === "PUT" ? Households.save(request, db, event, id) : Households.remove(db, event, id);
+          }
           case "GET /api/admin/guests": return json({ guests: await listGuests(db, event, fn) });
           case "POST /api/admin/guests": return saveGuest(request, db, event, fn, 0);
           case "PUT /api/admin/guest":

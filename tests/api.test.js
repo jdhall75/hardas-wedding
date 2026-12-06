@@ -764,3 +764,66 @@ test("admin edits, removes and adds single guests", async () => {
   assert.deepEqual((await list(fnr.id)).map((x) => x.table), ["Lotus"]);
   assert.equal((await list()).length, 3);                  // the main list didn't change
 });
+
+test("invite list: import merges, add/edit/remove households, export for labels", async () => {
+  const E = "invites";
+  const imp = (csv) => req(`/api/admin/households/import?e=${E}`, { method: "POST", headers: { ...AUTH, "content-type": "text/csv" }, body: csv });
+  const list = async () => (await (await req(`/api/admin/households?e=${E}`, { headers: AUTH })).json()).households;
+
+  assert.equal((await req(`/api/admin/households?e=${E}`)).status, 401);
+  let r = await imp("Guest,Household,Email,Address,City,State,ZIP\n" +
+    "Asha Rao,The Rao Family,asha@example.com,12 Elm St,Marshall,VA,20115\nVikram Rao,The Rao Family,,,,,\nJen Park,,jen@example.com,,,,\n");
+  assert.equal(r.status, 200);
+  let j = await r.json();
+  assert.deepEqual([j.added, j.updated, j.people], [2, 0, 3]);
+  assert.deepEqual(j.households.map((h) => [h.name, h.people.map((p) => p.name), h.email]),
+    [["Jen Park", ["Jen Park"], "jen@example.com"], ["The Rao Family", ["Asha Rao", "Vikram Rao"], "asha@example.com"]]);
+
+  // Re-import: empty cells keep saved values, new details fill in, a person can move household
+  r = await imp("Guest,Household,Email,Phone\nAsha Rao,The Rao Family,,540 555 0100\nJen Park,The Rao Family,,\n");
+  j = await r.json();
+  assert.deepEqual([j.added, j.updated], [0, 1]);
+  const rao = j.households.find((h) => h.name === "The Rao Family");
+  assert.deepEqual([rao.email, rao.phone, rao.city], ["asha@example.com", "540 555 0100", "Marshall"]);
+  assert.deepEqual(rao.people.map((p) => p.name).sort(), ["Asha Rao", "Jen Park", "Vikram Rao"]);
+  assert.ok(!j.households.some((h) => h.name === "Jen Park"));      // left empty by the move, so dropped
+
+  // A bad file changes nothing
+  r = await imp("Guest,Email\nNew Person,not-an-email\n");
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).details[0], /email/);
+  assert.equal((await list()).length, 1);
+
+  // Add one by hand; the name and people must be unique
+  r = await jsonReq(`/api/admin/households?e=${E}`, "POST", { name: "", people: ["Sam Lee", "Kim Lee"], email: "sam@example.com", plusOnes: 2 });
+  assert.equal(r.status, 200);
+  j = await r.json();
+  const lee = j.households.find((h) => h.id === j.id);
+  assert.deepEqual([lee.name, lee.plusOnes], ["Sam Lee & Kim Lee", 2]);
+  assert.equal((await jsonReq(`/api/admin/households?e=${E}`, "POST", { name: "the rao family", people: ["X Y"] })).status, 409);
+  r = await jsonReq(`/api/admin/households?e=${E}`, "POST", { people: ["Jen Park"] });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /already in The Rao Family/);
+
+  // Edit: rename, drop a person, add a person, change the address
+  r = await jsonReq(`/api/admin/household?e=${E}&id=${lee.id}`, "PUT",
+    { name: "The Lees", people: ["Sam Lee", "Ari Lee"], address1: "9 Oak Ave", city: "Leesburg", region: "VA", postal: "20175" });
+  assert.equal(r.status, 200);
+  const lees = (await r.json()).households.find((h) => h.id === lee.id);
+  assert.deepEqual([lees.name, lees.people.map((p) => p.name), lees.email, lees.city], ["The Lees", ["Sam Lee", "Ari Lee"], "", "Leesburg"]);
+  assert.equal((await jsonReq(`/api/admin/household?e=${E}&id=${lee.id}`, "PUT", { people: ["Asha Rao"] })).status, 409);
+
+  // Export: a CSV download with one row per household
+  r = await req(`/api/admin/households.csv?e=${E}`, { headers: AUTH });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get("content-disposition"), /attachment; filename="invites-invite-list.csv"/);
+  const rows = (await r.text()).trim().split("\r\n");
+  assert.equal(rows[0], "Household,Guests,Email,Phone,Address 1,Address 2,City,State,ZIP,Country,Plus-ones");
+  assert.ok(rows.includes("The Lees,Sam Lee & Ari Lee,,,9 Oak Ave,,Leesburg,VA,20175,,0"), rows.join("\n"));
+
+  // Remove; another event's household can't be touched from here
+  assert.equal((await req(`/api/admin/household?e=${E}&id=${lee.id}`, { method: "DELETE", headers: AUTH })).status, 200);
+  assert.equal((await req(`/api/admin/household?e=${E}&id=${lee.id}`, { method: "DELETE", headers: AUTH })).status, 404);
+  assert.equal((await jsonReq(`/api/admin/household?e=other-ev&id=${rao.id}`, "PUT", { people: ["Z Z"] })).status, 404);
+  assert.deepEqual((await list()).map((h) => h.name), ["The Rao Family"]);
+});

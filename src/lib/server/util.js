@@ -1,5 +1,17 @@
 /** Pure helpers for the seating finder Worker (no runtime bindings; unit-tested). */
 
+/** A JSON response that is never cached and never sniffed as another type. */
+export function json(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
 export const MIN_QUERY_LEN = 2;
 export const MAX_SUGGESTIONS = 8;
 export const MAX_QUERY_TOKENS = 4;

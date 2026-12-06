@@ -107,6 +107,35 @@
     .gl-add { background: var(--card); border: 1px solid var(--line); padding: .75rem 1rem; margin-top: .5rem; text-align: left; }
     .gl-add summary { cursor: pointer; font-weight: 600; }
     .gl-add form { margin-top: .75rem; }
+    .guest-fields textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem .75rem; }
+    .guest-fields select { width: 100%; }
+    .hh-filter { margin-top: 1rem; grid-template-columns: minmax(0, 1fr) auto; }
+    /* what's missing for a household, so gaps stand out before invitations go out */
+    .guest-list .missing { display: inline-block; margin: .3rem .4rem 0 0; padding: 0 .45rem; font-size: .85rem;
+                           border: 1px solid #8a2c2c; color: #8a2c2c; }
+    #hh-msg { white-space: pre-wrap; text-align: left; }
+
+    /* ---- Admin typography: built for data entry ----
+       The guest pages use a display serif and a script; lovely for a welcome sign, slow to
+       scan and type in. The admin uses the device's own interface font (San Francisco on
+       iPhone/Mac, Segoe on Windows, Roboto on Android): no download, clear 1/l/I and 0/O,
+       and lining, even-width digits so seats, ZIPs and counts line up.
+       Section titles keep the event's look (script h1 and the small serif eyebrow above it). */
+    :root { --ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    main { font-family: var(--ui); font-size: 1rem; line-height: 1.45; font-variant-numeric: tabular-nums lining-nums;
+           width: min(100%, 40rem); }                       /* a little wider on tablets and desktops */
+    main input, main textarea, main select, main button, #out pre, #hh-msg { font-family: var(--ui); }
+    main input, main textarea { font-size: 1rem; padding: .6rem .75rem; text-align: left; }   /* 16px: no iOS zoom-on-focus */
+    main input::placeholder, main textarea::placeholder { font-style: normal; }
+    main textarea { background: rgba(251, 248, 241, .92); border: 1px solid var(--line); color: var(--forest-ink); line-height: 1.45; }
+    main textarea:focus { outline: none; border-color: var(--forest); box-shadow: 0 0 0 3px rgba(47, 74, 52, .12); }
+    /* field labels and status lines: plain sentence case instead of spaced small caps */
+    main .caps { font-family: var(--ui); text-transform: none; letter-spacing: 0; font-size: .9rem; font-weight: 600; color: var(--forest-ink); }
+    main header .caps { font-family: var(--serif); text-transform: uppercase; letter-spacing: .18em; font-size: .82rem; font-weight: 400; color: var(--forest); }
+    main .hint { font-size: .95rem; }
+    .team-list .who { font-size: 1rem; font-weight: 600; }
+    .team-list .role { font-size: .92rem; font-weight: 400; margin-top: .1rem; }
+    .guest-list .missing { font-size: .8rem; font-weight: 500; }
   </style>
 </head>
 <body>
@@ -213,7 +242,41 @@
       <p id="det-status" class="caps" role="status" style="text-align:center"></p>
     </section>
 
-    <header><p class="caps">Admin</p><h1>Guest list</h1></header>
+    <!-- Invite list: households with email and mailing address (admin-households.js) -->
+    <section class="block" aria-labelledby="hh-title">
+      <header><p class="caps">Invitations</p><h1 id="hh-title">Invite list</h1></header>
+      <p class="hint">Everyone you're inviting, grouped into households (one invitation each), with an email
+        and a mailing address. This list will carry RSVPs and thank-you notes.</p>
+      <form id="hh-import" class="stack">
+        <div><label class="caps" for="hh-file">Import a list (CSV)</label>
+          <p class="hint" id="hh-file-hint">One row per guest. Columns: <b>Guest</b> (or First Name and Last Name),
+            <b>Household</b>, <b>Email</b>, <b>Phone</b>, <b>Address</b>, <b>Address 2</b>, <b>City</b>, <b>State</b>,
+            <b>ZIP</b>, <b>Country</b>, <b>Plus-ones</b>. Guests with the same Household share an invitation.
+            Importing again adds and updates; it never removes anyone.</p>
+          <input id="hh-file" type="file" accept=".csv,text/csv" aria-describedby="hh-file-hint"></div>
+        <button type="submit">Import</button>
+      </form>
+      <pre id="hh-msg" hidden></pre>
+      <div class="row" style="margin-top:.75rem"><button id="hh-export" type="button" class="ghost">Download for printing (CSV)</button></div>
+      <div class="guest-fields hh-filter">
+        <div><label class="caps" for="hh-find">Find</label>
+          <input id="hh-find" type="search" autocomplete="off" spellcheck="false" placeholder="Search"></div>
+        <div><label class="caps" for="hh-show">Show</label>
+          <select id="hh-show">
+            <option value="all">Everyone</option>
+            <option value="no-email">No email</option>
+            <option value="no-address">No mailing address</option>
+          </select></div>
+      </div>
+      <p id="hh-status" class="caps" role="status" style="text-align:center"></p>
+      <ul id="hh-list" class="team-list guest-list" aria-label="Households"></ul>
+      <details id="hh-add" class="gl-add">
+        <summary>Add a household</summary>
+        <form id="hh-add-form" class="stack"></form>
+      </details>
+    </section>
+
+    <header><p class="caps">Seating</p><h1>Seating list</h1></header>
     <form id="f">
       <div><label class="caps" for="file">Main seating list (CSV)</label>
         <p class="hint" id="file-hint">Columns: <b>Guest</b> and <b>Table</b>, plus <b>Seat</b> and <b>Party</b> if you use them.
@@ -246,7 +309,7 @@
 
     <!-- Manage guests: edit, remove or add one guest at a time (admin-guests.js) -->
     <section class="block" aria-labelledby="gl-title">
-      <header><p class="caps">Guest list</p><h1 id="gl-title">Manage guests</h1></header>
+      <header><p class="caps">Seating list</p><h1 id="gl-title">Manage guests</h1></header>
       <p class="hint">Fix a name, move someone to another table, or add a late guest without uploading the whole list again.
         Changes show on guests' phones the next time they search.</p>
       <div id="gl-fn-wrap" class="pv-fn" hidden>
@@ -461,7 +524,9 @@
   <script src="/gallery.js"></script>
   <script src="/event-time.js"></script>
   <script src="/admin-functions.js"></script>
+  <script src="/admin-form.js"></script>
   <script src="/admin-guests.js"></script>
+  <script src="/admin-households.js"></script>
   <script type="module" src="/seat-view.js"></script>
   <script src="/admin-preview.js" defer></script><!-- defer: runs after the seat-view module -->
   <script src="/admin-photos.js"></script>

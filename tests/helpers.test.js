@@ -177,3 +177,55 @@ test("every browser script parses", async () => {
   for (const f of readdirSync("static").filter((f) => f.endsWith(".js")))
     execFileSync(process.execPath, ["--check", `static/${f}`]);
 });
+
+// ---- invite list (src/lib/server/invites.js) ----
+import { cleanHousehold, parseInviteCsv, householdsCsv, csvCell } from "../src/lib/server/invites.js";
+
+test("cleanHousehold: tidies, names the household from its people, checks email/phone/plus-ones", () => {
+  const { household: h } = cleanHousehold({ people: [" Asha  Rao ", "", "Vikram Rao"], email: " Asha@Example.COM ", city: " Marshall " });
+  assert.equal(h.name, "Asha Rao & Vikram Rao");
+  assert.deepEqual(h.people.map((p) => p.name), ["Asha Rao", "Vikram Rao"]);
+  assert.equal(h.email, "asha@example.com");
+  assert.equal(h.city, "Marshall");
+  assert.equal(h.plusOnes, 0);
+  assert.match(cleanHousehold({ people: [] }).error, /at least one/);
+  assert.match(cleanHousehold({ people: ["A B", "a  b"] }).error, /listed twice/);
+  assert.match(cleanHousehold({ people: ["A B"], email: "not-an-email" }).error, /email/);
+  assert.match(cleanHousehold({ people: ["A B"], phone: "call me" }).error, /phone/);
+  assert.match(cleanHousehold({ people: ["A B"], plusOnes: 11 }).error, /plus-ones/);
+  assert.match(cleanHousehold({ people: ["A B"], postal: "1".repeat(21) }).error, /ZIP/);
+  assert.equal(cleanHousehold({ people: ["A B"], plusOnes: "2" }).household.plusOnes, 2);
+});
+
+test("parseInviteCsv: groups by household, first non-empty contact wins, header variants", () => {
+  const csv = "﻿First Name,Last Name,Household,E-mail,Street Address,Apt,City,State,ZIP Code,+1\n" +
+    "Asha,Rao,The Rao Family,asha@example.com,12 Elm St,,Marshall,VA,20115,1\n" +
+    "Vikram,Rao,The Rao Family,,,Apt 2,,,,\n" +
+    "Jen,Park,,jen@example.com,\"1 Main St, Unit 4\",,Austin,TX,78701,\n\n";
+  const { households, errors } = parseInviteCsv(csv);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(households.map((h) => [h.name, h.people.map((p) => p.name)]),
+    [["The Rao Family", ["Asha Rao", "Vikram Rao"]], ["Jen Park", ["Jen Park"]]]);
+  const rao = households[0];
+  assert.deepEqual([rao.email, rao.address1, rao.address2, rao.city, rao.region, rao.postal, rao.plusOnes],
+    ["asha@example.com", "12 Elm St", "Apt 2", "Marshall", "VA", "20115", 1]);
+  assert.equal(households[1].address1, "1 Main St, Unit 4");
+});
+
+test("parseInviteCsv: reports missing names, bad emails and the same person twice", () => {
+  assert.match(parseInviteCsv("Table,Seat\n1,2\n").errors[0], /name column/);
+  const { errors } = parseInviteCsv("Guest,Household,Email\nA B,X,a@b.co\n,X,\nA B,Y,\nC D,Z,nope\n");
+  assert.ok(errors.some((e) => /line 3: missing name/.test(e)), errors.join("; "));
+  assert.ok(errors.some((e) => /'A B' is already in X/.test(e)), errors.join("; "));
+  assert.ok(errors.some((e) => /line 5 \(Z\).*email/.test(e)), errors.join("; "));
+});
+
+test("householdsCsv: one row per household; formula-looking cells are defused", () => {
+  assert.equal(csvCell("=HYPERLINK(\"x\")"), "\"'=HYPERLINK(\"\"x\"\")\"");
+  assert.equal(csvCell("+1 555"), "'+1 555");
+  assert.equal(csvCell("a,b"), "\"a,b\"");
+  const out = householdsCsv([{ name: "The Raos", people: [{ name: "Asha Rao" }, { name: "Vikram Rao" }], email: "a@b.co",
+    phone: "", address1: "12 Elm St", address2: "", city: "Marshall", region: "VA", postal: "20115", country: "", plusOnes: 1 }]);
+  assert.equal(out, "Household,Guests,Email,Phone,Address 1,Address 2,City,State,ZIP,Country,Plus-ones\r\n" +
+    "The Raos,Asha Rao & Vikram Rao,a@b.co,,12 Elm St,,Marshall,VA,20115,,1\r\n");
+});
