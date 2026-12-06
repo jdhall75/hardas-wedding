@@ -10,6 +10,7 @@
  *   GET    /api/admin/households.csv?e=        -> exportCsv: one row per household, for printers and labels
  */
 import { json, newGuestToken, MAX_UPLOAD_BYTES, normalizeName } from "./util.js";
+import { summaries as emailSummaries } from "./mailer.js";
 import { cleanHousehold, parseInviteCsv, householdsCsv, CONTACT_FIELDS, MAX_HOUSEHOLDS } from "./invites.js";
 
 const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -28,6 +29,7 @@ export async function list(db, event) {
     db.prepare("SELECT r.person_id, r.function_id, r.attending FROM rsvps r JOIN people p ON p.id = r.person_id WHERE p.event = ?1").bind(event),
     db.prepare("SELECT hf.household_id, hf.function_id FROM household_functions hf JOIN households h ON h.id = hf.household_id WHERE h.event = ?1").bind(event),
   ]);
+  const emails = await emailSummaries(db, event);
   const invitedTo = new Map(hs.map((h) => [h.id, []]));
   for (const r of inv) invitedTo.get(r.household_id)?.push(r.function_id);
   const answers = new Map();
@@ -47,6 +49,7 @@ export async function list(db, event) {
       ...Object.fromEntries(CONTACT_FIELDS.map((f) => [f, h[f] ?? ""])),
       rsvpToken: h.rsvp_token, rsvpAt: h.rsvp_at ?? null, rsvpNote: h.rsvp_note ?? "",
       invitedTo: invitedTo.get(h.id),   // invite-only functions this household is invited to
+      emails: emails.get(h.id) ?? { invite: null, reminder: null, failed: null },   // when invite/reminder emails went
     }))
     .sort((a, b) => order.compare(a.name, b.name));
 }
@@ -222,6 +225,7 @@ export async function remove(db, event, id) {
     db.prepare("DELETE FROM people WHERE event = ?1 AND household_id = ?2").bind(event, id),
     db.prepare("DELETE FROM households WHERE event = ?1 AND id = ?2").bind(event, id),
     db.prepare("DELETE FROM household_functions WHERE household_id = ?1").bind(id),
+    db.prepare("DELETE FROM email_log WHERE household_id = ?1").bind(id),
   ]);
   if (!gone.meta.changes) return json({ error: "household not found" }, 404);
   return json({ ok: true, households: await list(db, event) });
@@ -254,8 +258,8 @@ export async function setInvite(request, db, event, id, fid) {
 }
 
 /** The address list as a CSV download (opens in Excel / Numbers / a label maker). */
-export async function exportCsv(db, event) {
-  return new Response(householdsCsv(await list(db, event)), {
+export async function exportCsv(db, event, origin) {
+  return new Response(householdsCsv(await list(db, event), origin), {
     headers: {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="${event}-invite-list.csv"`,

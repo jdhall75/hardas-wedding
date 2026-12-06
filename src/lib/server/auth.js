@@ -99,7 +99,7 @@ function cookieValue(request, name) {
   return null;
 }
 
-const isLocal = (url) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
+export const isLocal = (url) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
 function sessionCookie(url, token, maxAgeSec) {
   const secure = isLocal(url) ? "" : "; Secure";   // wrangler dev is plain http
   return `${COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSec}${secure}`;

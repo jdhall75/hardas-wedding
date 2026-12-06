@@ -45,6 +45,7 @@
  *   PUT  /api/admin/household-invite?e=&id=&f= -> {invited}: invite a household to an invite-only function, or not
  *   RSVPs (see rsvps.js): GET/POST /api/rsvp/<token> for the household's own link;
  *   GET/PUT /api/admin/rsvp-settings?e= (reply-by day, meals); GET /api/admin/rsvps.csv?e=
+ *   GET/PUT /api/admin/email-settings?e=; POST /api/admin/emails/{preview,test,send}?e= (see mailer.js)
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
  *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
  *   GET  /api/admin/functions?e=            -> schedule (+ guest counts) and the event's time zone
@@ -73,6 +74,7 @@ import {
 } from "./util.js";
 import * as Households from "./households.js";
 import * as Rsvps from "./rsvps.js";
+import * as Mailer from "./mailer.js";
 import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeAccount, eventsFor } from "./auth.js";
 
 // Only the default export may live in this file: Workers treat named
@@ -780,7 +782,12 @@ export default {
           case "GET /api/admin/rsvp-settings": return json(await Rsvps.getSettings(db, event));
           case "PUT /api/admin/rsvp-settings": return Rsvps.putSettings(request, db, event);
           case "GET /api/admin/rsvps.csv": return Rsvps.exportCsv(db, event);
-          case "GET /api/admin/households.csv": return Households.exportCsv(db, event);
+          case "GET /api/admin/email-settings": return json(await Mailer.getSettings(db, env, event));
+          case "PUT /api/admin/email-settings": return Mailer.putSettings(request, db, env, event);
+          case "POST /api/admin/emails/preview": return Mailer.preview(request, db, event, url.origin);
+          case "POST /api/admin/emails/test": return Mailer.test(request, db, env, event, url.origin);
+          case "POST /api/admin/emails/send": return Mailer.send(request, db, env, event, url.origin);
+          case "GET /api/admin/households.csv": return Households.exportCsv(db, event, url.origin);
           case "POST /api/admin/households/import": return Households.importCsv(request, db, event, await listFunctions(db, event));
           case "POST /api/admin/households": return Households.save(request, db, event, 0);
           case "PUT /api/admin/household-invite": return Households.setInvite(request, db, event, intParam(url.searchParams.get("id")), fn);

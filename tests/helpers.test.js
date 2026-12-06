@@ -226,8 +226,8 @@ test("householdsCsv: one row per household; formula-looking cells are defused", 
   assert.equal(csvCell("a,b"), "\"a,b\"");
   const out = householdsCsv([{ name: "The Raos", people: [{ name: "Asha Rao" }, { name: "Vikram Rao" }], email: "a@b.co",
     phone: "", address1: "12 Elm St", address2: "", city: "Marshall", region: "VA", postal: "20115", country: "", plusOnes: 1 }]);
-  assert.equal(out, "Household,Guests,Email,Phone,Address 1,Address 2,City,State,ZIP,Country,Plus-ones\r\n" +
-    "The Raos,Asha Rao & Vikram Rao,a@b.co,,12 Elm St,,Marshall,VA,20115,,1\r\n");
+  assert.equal(out, "Household,Guests,Email,Phone,Address 1,Address 2,City,State,ZIP,Country,Plus-ones,RSVP link\r\n" +
+    "The Raos,Asha Rao & Vikram Rao,a@b.co,,12 Elm St,,Marshall,VA,20115,,1,\r\n");
 });
 
 // ---- RSVPs (src/lib/server/rsvp.js) ----
@@ -294,4 +294,35 @@ test("askedFor: open functions for everyone, invite-only ones for invited househ
   assert.deepEqual(askedFor(fns, []).map((f) => f.id), [2]);
   assert.deepEqual(askedFor(fns, [1]).map((f) => f.id), [1, 2]);
   assert.deepEqual(askedFor([], []).map((f) => f.id), [0]);
+});
+
+// ---- Emails (src/lib/server/email.js) ----
+import { cleanEmailSettings, composeEmail, sendError } from "../src/lib/server/email.js";
+
+test("cleanEmailSettings: trims, blank means default, checks reply-to and lengths", () => {
+  assert.deepEqual(cleanEmailSettings({ subject: "  Hi  there ", message: "a\r\n\r\n\r\nb ", replyTo: " X@Y.co " }).settings,
+    { subject: "Hi there", message: "a\n\nb", replyTo: "x@y.co" });
+  assert.deepEqual(cleanEmailSettings({}).settings, { subject: null, message: null, replyTo: null });
+  assert.match(cleanEmailSettings({ replyTo: "nope" }).error, /doesn't look like an email/);
+  assert.match(cleanEmailSettings({ subject: "x".repeat(151) }).error, /subject/);
+});
+
+test("composeEmail: greeting, the hosts' note, details, the link; reminders keep it short", () => {
+  const o = { event: { title: "A & B", hosts: "A & B" }, household: "The <Raos>", settings: { subject: "Hello", message: "Line one\n\nLine two" },
+    rsvpUrl: "https://hostlane.app/r/abc", when: "Sat, Jun 5", replyBy: "June 1" };
+  const inv = composeEmail({ ...o, kind: "invite" });
+  assert.equal(inv.subject, "Hello");
+  assert.ok(inv.text.startsWith("Dear The <Raos>,\n\nYou're invited to A & B.\n\nLine one\n\nLine two\n\nWhen: Sat, Jun 5\n\nPlease reply by June 1."), inv.text);
+  assert.ok(inv.text.includes("https://hostlane.app/r/abc") && inv.text.trim().endsWith("With love,\nA & B"));
+  assert.ok(inv.html.includes("Dear The &lt;Raos&gt;,") && inv.html.includes('href="https://hostlane.app/r/abc"'));
+  const rem = composeEmail({ ...o, kind: "reminder" });
+  assert.equal(rem.subject, "Reminder: please reply for A & B");
+  assert.ok(!rem.text.includes("Line one"), "the invitation note isn't repeated in a reminder");
+});
+
+test("sendError: account-wide problems stop the run, address problems don't", () => {
+  assert.equal(sendError("E_DAILY_LIMIT_EXCEEDED").stop, true);
+  assert.equal(sendError("E_SENDER_DOMAIN_NOT_CONFIGURED").stop, true);
+  assert.equal(sendError("E_RECIPIENT_SUPPRESSED").stop, false);
+  assert.equal(sendError("E_SOMETHING_NEW").stop, false);
 });

@@ -148,6 +148,14 @@ const Households = (() => {
     const box = document.createElement("span");
     box.className = "rsvp";
     const add = (text) => { const s = document.createElement("span"); s.className = "role rsvp-line"; s.textContent = text; box.append(s); };
+    // Emails: when the invitation and the last reminder went, or why the last one failed
+    const em = h.emails ?? {};
+    const sentLine = [em.invite && `Invitation emailed ${dateText(em.invite)}`, em.reminder && `reminder ${dateText(em.reminder)}`].filter(Boolean).join(" · ");
+    if (sentLine) add(sentLine);
+    if (em.failed) {
+      add(`${em.failed.kind === "reminder" ? "Reminder" : "Invitation"} email failed ${dateText(em.failed.at)}: ${em.failed.reason}`);
+      box.lastChild.classList.add("email-failed");
+    }
     if (!h.rsvpAt) add("RSVP: no reply yet");
     else {
       const fns = asked(h);
@@ -230,6 +238,8 @@ const Households = (() => {
       if (want === "no-address" && hasAddress(h)) return false;
       if (want === "replied" && !h.rsvpAt) return false;
       if (want === "no-reply" && h.rsvpAt) return false;
+      if (want === "not-emailed" && (h.emails?.invite || !h.email)) return false;
+      if (want === "email-failed" && !h.emails?.failed) return false;
       if (want.startsWith("fn-") && !h.invitedTo.includes(Number(want.slice(3)))) return false;
       if (!words.length) return true;
       const hay = fold([h.name, ...h.people.map((p) => p.name), h.email, h.phone, h.city, h.region, h.postal].join(" "));

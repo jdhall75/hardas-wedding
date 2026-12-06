@@ -29,3 +29,10 @@ enabled = true
 
 # Admin sign-in codes go by text through Twilio Verify. Secrets (set in the dashboard, not here):
 # TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_VERIFY_SID (see README, "Admin sign-in").
+
+# Invitations and reminders by email (Cloudflare Email Service, Workers Paid). The domain must be
+# onboarded first: dashboard → Compute → Email Service → Email Sending → Onboard Domain → hostlane.app.
+# Locked to the one sender address mailer.js uses (EMAIL_FROM, default invites@hostlane.app).
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["invites@hostlane.app"]

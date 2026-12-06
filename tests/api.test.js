@@ -35,14 +35,33 @@ const twilioFake = createServer((rq, rs) => {
   });
 });
 
+// Stand-in for Cloudflare Email Sending (EMAIL_SINK): records messages. An address starting
+// "bounce" is refused as suppressed; once `dailyLimitAfter` messages are in, the daily limit hits.
+const mails = [];
+let dailyLimitAfter = Infinity;
+const MAIL_PORT = PORT + 300;
+const mailFake = createServer((rq, rs) => {
+  let raw = "";
+  rq.on("data", (c) => (raw += c));
+  rq.on("end", () => {
+    const m = JSON.parse(raw);
+    const send = (status, body) => { rs.writeHead(status, { "content-type": "application/json" }); rs.end(JSON.stringify(body)); };
+    if (m.to.startsWith("bounce")) return send(400, { code: "E_RECIPIENT_SUPPRESSED", message: "suppressed" });
+    if (mails.length >= dailyLimitAfter) return send(429, { code: "E_DAILY_LIMIT_EXCEEDED", message: "limit" });
+    mails.push(m);
+    send(200, { messageId: `m${mails.length}` });
+  });
+});
+
 before(async () => {
   const wrangler = join(ROOT, "node_modules/.bin/wrangler");
   execFileSync(wrangler, ["d1", "migrations", "apply", "DB", "--local", "--persist-to", persist],
     { cwd: ROOT, stdio: "ignore", env: { ...process.env, CI: "1" } });
   await new Promise((r) => twilioFake.listen(TWILIO_PORT, "127.0.0.1", r));
+  await new Promise((r) => mailFake.listen(MAIL_PORT, "127.0.0.1", r));
   dev = spawn(wrangler, ["dev", "--port", String(PORT), "--local-upstream", `127.0.0.1:${PORT}`, "--persist-to", persist, "--var", `ADMIN_TOKEN:${ADMIN}`, "--var", "DEV_CODE_ECHO:1",
     "--var", `TWILIO_BASE:http://127.0.0.1:${TWILIO_PORT}`, "--var", "TWILIO_ACCOUNT_SID:ACtest", "--var", "TWILIO_AUTH_TOKEN:tw-secret",
-    "--var", "TWILIO_VERIFY_SID:VAtest"],
+    "--var", "TWILIO_VERIFY_SID:VAtest", "--var", `EMAIL_SINK:http://127.0.0.1:${MAIL_PORT}`],
     { cwd: ROOT, stdio: "ignore", env: { ...process.env, CI: "1" } });
   for (let i = 0; i < 60; i++) {
     try { await fetch(BASE + "/"); return; } catch { await new Promise((r) => setTimeout(r, 500)); }
@@ -50,7 +69,7 @@ before(async () => {
   throw new Error("wrangler dev did not start");
 });
 
-after(() => { dev?.kill(); twilioFake.close(); rmSync(persist, { recursive: true, force: true }); });
+after(() => { dev?.kill(); twilioFake.close(); mailFake.close(); rmSync(persist, { recursive: true, force: true }); });
 
 // ---- helpers ----------------------------------------------------------------
 // Like a browser on the site: POSTs carry this site's Origin unless a test sets its own.
@@ -818,8 +837,8 @@ test("invite list: import merges, add/edit/remove households, export for labels"
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-disposition"), /attachment; filename="invites-invite-list.csv"/);
   const rows = (await r.text()).trim().split("\r\n");
-  assert.equal(rows[0], "Household,Guests,Email,Phone,Address 1,Address 2,City,State,ZIP,Country,Plus-ones");
-  assert.ok(rows.includes("The Lees,Sam Lee & Ari Lee,,,9 Oak Ave,,Leesburg,VA,20175,,0"), rows.join("\n"));
+  assert.equal(rows[0], "Household,Guests,Email,Phone,Address 1,Address 2,City,State,ZIP,Country,Plus-ones,RSVP link");
+  assert.ok(rows.some((x) => new RegExp(`^The Lees,Sam Lee & Ari Lee,,,9 Oak Ave,,Leesburg,VA,20175,,0,${BASE}/r/[a-z0-9]{20}$`).test(x)), rows.join("\n"));
 
   // Remove; another event's household can't be touched from here
   assert.equal((await req(`/api/admin/household?e=${E}&id=${lee.id}`, { method: "DELETE", headers: AUTH })).status, 200);
@@ -981,4 +1000,85 @@ test("invite-only functions: only invited households are asked; import, toggle, 
   await req(`/api/admin/function?e=${E}&id=${mehndi}`, { method: "DELETE", headers: AUTH });
   hh = (await (await req(`/api/admin/households?e=${E}`, { headers: AUTH })).json()).households;
   assert.deepEqual(hh.find((h) => h.name === "Family").invitedTo, []);
+});
+
+test("email invitations: settings, preview, test send, batches, once only, reminders, limits, the log", async () => {
+  const E = "mail-ev";
+  await jsonReq(`/api/admin/details?e=${E}`, "PUT", { title: "Asha & Vik's Wedding", hosts: "Asha & Vik" });
+  await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Wedding", startsAt: Date.now() + 30 * 86400e3 });
+  let r = await req(`/api/admin/households/import?e=${E}`, { method: "POST", headers: { ...AUTH, "content-type": "text/csv" },
+    body: "Guest,Household,Email\nAnn One,The Ones,ann@example.com\nBo Two,The Twos,bo@example.com\nCy Three,The Threes,bounce@example.com\nDee Four,The Fours,\n" });
+  const hh = Object.fromEntries((await r.json()).households.map((h) => [h.name, h]));
+
+  // Settings: defaults, then the hosts' own words; a bad reply-to is refused
+  let s = await (await req(`/api/admin/email-settings?e=${E}`, { headers: AUTH })).json();
+  assert.equal(s.defaultSubject, "You're invited: Asha & Vik's Wedding");
+  assert.equal(s.ready, true);
+  assert.equal((await jsonReq(`/api/admin/email-settings?e=${E}`, "PUT", { replyTo: "nope" })).status, 400);
+  s = await (await jsonReq(`/api/admin/email-settings?e=${E}`, "PUT", { subject: "Save the date!", message: "We can't wait.\n\nLove, A & V", replyTo: "Hosts@Example.com" })).json();
+  assert.equal(s.replyTo, "hosts@example.com");
+
+  // Preview: nothing sent; the household's own link; HTML escaped
+  const pv = await (await jsonReq(`/api/admin/emails/preview?e=${E}`, "POST", { kind: "invite", id: hh["The Ones"].id })).json();
+  assert.equal(pv.subject, "Save the date!");
+  assert.equal(pv.to, "ann@example.com");
+  assert.ok(pv.text.includes(`${BASE}/r/${hh["The Ones"].rsvpToken}`) && pv.text.includes("We can't wait."), pv.text);
+  assert.ok(pv.html.includes("Asha &amp; Vik&#39;s Wedding") && !pv.html.includes("Vik's"), "html escaped");
+  assert.equal(mails.length, 0);
+
+  // Test send goes to the given address only, with a sample link
+  r = await jsonReq(`/api/admin/emails/test?e=${E}`, "POST", { kind: "invite", to: "me@example.com" });
+  assert.equal(r.status, 200);
+  assert.equal(mails.at(-1).to, "me@example.com");
+  assert.deepEqual(mails.at(-1).from, { email: "invites@hostlane.app", name: "Asha & Vik" });
+  assert.equal(mails.at(-1).replyTo, "hosts@example.com");
+  assert.ok(mails.at(-1).text.includes("/r/sample-link"));
+  assert.equal((await jsonReq(`/api/admin/emails/test?e=${E}`, "POST", { kind: "invite", to: "x" })).status, 400);
+
+  // Send: everyone with an email; a suppressed address fails without stopping the rest
+  const ids = Object.values(hh).map((h) => h.id);
+  r = await jsonReq(`/api/admin/emails/send?e=${E}`, "POST", { kind: "invite", ids });
+  let j = await r.json();
+  const status = (name) => j.results.find((x) => x.id === hh[name].id);
+  assert.equal(status("The Ones").status, "sent");
+  assert.equal(status("The Twos").status, "sent");
+  assert.equal(status("The Threes").status, "failed");
+  assert.match(status("The Threes").reason, /bounced/);
+  assert.deepEqual([status("The Fours").status, status("The Fours").reason], ["skipped", "no email address"]);
+  assert.equal(j.stopped, null);
+  assert.equal(mails.filter((m) => m.to === "ann@example.com").length, 1);
+
+  // Once only: a second run skips them, unless resend
+  j = await (await jsonReq(`/api/admin/emails/send?e=${E}`, "POST", { kind: "invite", ids: [hh["The Ones"].id] })).json();
+  assert.deepEqual(j.results[0], { id: hh["The Ones"].id, status: "skipped", reason: "already invited" });
+  j = await (await jsonReq(`/api/admin/emails/send?e=${E}`, "POST", { kind: "invite", ids: [hh["The Ones"].id], resend: true })).json();
+  assert.equal(j.results[0].status, "sent");
+
+  // The household list carries the log
+  let list = Object.fromEntries((await (await req(`/api/admin/households?e=${E}`, { headers: AUTH })).json()).households.map((h) => [h.name, h]));
+  assert.ok(list["The Ones"].emails.invite > 0);
+  assert.equal(list["The Ones"].emails.failed, null);
+  assert.equal(list["The Threes"].emails.invite, null);
+  assert.match(list["The Threes"].emails.failed.reason, /bounced/);
+
+  // Reminders: only households that haven't replied
+  const st = await (await req(`/api/rsvp/${hh["The Twos"].rsvpToken}`)).json();
+  await req(`/api/rsvp/${hh["The Twos"].rsvpToken}`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ people: [{ id: st.people[0].id, attending: { [st.functions[0].id]: true } }] }) });
+  j = await (await jsonReq(`/api/admin/emails/send?e=${E}`, "POST", { kind: "reminder", ids: [hh["The Ones"].id, hh["The Twos"].id] })).json();
+  assert.deepEqual(j.results.map((x) => x.status), ["sent", "skipped"]);
+  assert.match(mails.at(-1).subject, /^Reminder: please reply for/);
+
+  // A daily limit stops the run; the rest are reported as not sent
+  dailyLimitAfter = mails.length;
+  j = await (await jsonReq(`/api/admin/emails/send?e=${E}`, "POST", { kind: "invite", ids: [hh["The Ones"].id, hh["The Twos"].id], resend: true })).json();
+  dailyLimitAfter = Infinity;
+  assert.match(j.stopped, /daily sending limit/);
+  assert.deepEqual(j.results.map((x) => x.status), ["failed", "skipped"]);
+
+  // Bad requests
+  assert.equal((await jsonReq(`/api/admin/emails/send?e=${E}`, "POST", { kind: "spam", ids })).status, 400);
+  assert.equal((await jsonReq(`/api/admin/emails/send?e=${E}`, "POST", { kind: "invite", ids: Array.from({ length: 26 }, (_, i) => i + 1) })).status, 400);
+  j = await (await jsonReq(`/api/admin/emails/send?e=other-ev`, "POST", { kind: "invite", ids: [hh["The Ones"].id] })).json();
+  assert.equal(j.results[0].reason, "not on this event's list");
 });

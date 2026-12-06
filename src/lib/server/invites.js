@@ -23,7 +23,7 @@ export const CONTACT_FIELDS = ["email", "phone", "address1", "address2", "city",
 
 const squash = (v) => String(v ?? "").trim().split(/\s+/).join(" ");   // trim, single spaces
 // Deliberately loose: something@something.something, no spaces. The real check is whether mail arrives.
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^[0-9+().\- ]*$/;
 
 /**
@@ -162,11 +162,12 @@ export function csvCell(v) {
 }
 
 /** One row per household, with headers that label makers and printers recognise. */
-export function householdsCsv(households) {
-  const head = ["Household", "Guests", "Email", "Phone", "Address 1", "Address 2", "City", "State", "ZIP", "Country", "Plus-ones"];
+export function householdsCsv(households, origin = "") {
+  const head = ["Household", "Guests", "Email", "Phone", "Address 1", "Address 2", "City", "State", "ZIP", "Country", "Plus-ones", "RSVP link"];
   const rows = households.map((h) => [
     h.name, h.people.map((p) => p.name).join(" & "),
     h.email, h.phone, h.address1, h.address2, h.city, h.region, h.postal, h.country, h.plusOnes,
+    origin && h.rsvpToken ? `${origin}/r/${h.rsvpToken}` : "",   // for printed cards: a mail merge or printer can turn it into a QR code
   ]);
   return [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }

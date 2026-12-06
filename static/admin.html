@@ -124,6 +124,13 @@
     /* each household's reply on its card */
     .guest-list .rsvp { margin-top: .35rem; }
     .guest-list .rsvp-line { font-size: .92rem; display: block; }
+    /* Email invitations */
+    .em-preview { width: 100%; height: 30rem; border: 1px solid var(--line); background: #faf7f0; margin-top: .75rem; }
+    .em-test { margin-top: 1rem; align-items: end; grid-template-columns: minmax(0, 1fr) auto; }
+    .em-test-btn button { width: 100%; white-space: nowrap; }
+    .em-actions { margin-top: .5rem; gap: .5rem; }
+    .em-actions button:disabled { opacity: .55; }
+    .guest-list .email-failed { color: #8a2c2c; }
     /* which invite-only functions a household is invited to: one checkbox per function */
     .guest-list .invites { display: flex; flex-wrap: wrap; gap: .2rem 1rem; margin-top: .35rem; padding: 0; border: 0;
                            font-size: .92rem; font-weight: 400; }
@@ -287,6 +294,8 @@
             <option value="no-address">No mailing address</option>
             <option value="replied">Replied</option>
             <option value="no-reply">No reply yet</option>
+            <option value="not-emailed">Not emailed yet</option>
+            <option value="email-failed">Email failed</option>
           </select></div>
       </div>
       <p id="hh-status" class="caps" role="status" style="text-align:center"></p>
@@ -295,6 +304,38 @@
         <summary>Add a household</summary>
         <form id="hh-add-form" class="stack"></form>
       </details>
+    </section>
+
+    <!-- Email invitations and reminders (admin-email.js; server: src/lib/server/mailer.js) -->
+    <section class="block" aria-labelledby="em-title">
+      <header><p class="caps">Invitations</p><h1 id="em-title">Email invitations</h1></header>
+      <p class="hint">Each household gets an email with their own RSVP link. Write a note, preview it,
+        send yourself a test, then send to everyone with an email. Nobody gets the same invitation twice.</p>
+      <form id="em-form" class="stack">
+        <div class="guest-fields">
+          <div class="wide"><label class="caps" for="em-subject">Subject</label>
+            <input id="em-subject" maxlength="150" autocomplete="off"></div>
+          <div class="wide"><label class="caps" for="em-message">A note from you</label>
+            <textarea id="em-message" rows="5" maxlength="2000" aria-describedby="em-message-hint"></textarea>
+            <p class="hint" id="em-message-hint">Shown above the RSVP button, after "Dear (household)". Leave a blank line between paragraphs. Reminders leave it out.</p></div>
+          <div class="wide"><label class="caps" for="em-reply-to">Replies go to</label>
+            <input id="em-reply-to" type="email" inputmode="email" autocapitalize="off" autocomplete="email" maxlength="254" placeholder="Your email" aria-describedby="em-from"></div>
+        </div>
+        <p id="em-from" class="hint"></p>
+        <div class="row"><button type="submit">Save</button><button id="em-show" type="button" class="ghost">Preview</button></div>
+      </form>
+      <iframe id="em-preview" class="em-preview" sandbox="" hidden></iframe>
+      <form id="em-test-form" class="guest-fields em-test">
+        <div><label class="caps" for="em-test-to">Send a test to</label>
+          <input id="em-test-to" type="email" inputmode="email" autocapitalize="off" autocomplete="email" required maxlength="254" placeholder="you@example.com"></div>
+        <div class="em-test-btn"><button type="submit" class="ghost">Send test</button></div>
+      </form>
+      <p id="em-counts" class="hint" aria-live="polite"></p>
+      <div class="stack em-actions">
+        <button id="em-send" type="button"></button>
+        <button id="em-remind" type="button" class="ghost"></button>
+      </div>
+      <p id="em-status" class="caps" role="status" style="text-align:center"></p>
     </section>
 
     <!-- RSVPs: settings, counts per function, CSV (admin-rsvp.js); each household's reply is on its card above -->
@@ -573,6 +614,7 @@
   <script src="/admin-guests.js"></script>
   <script src="/admin-households.js"></script>
   <script src="/admin-rsvp.js"></script>
+  <script src="/admin-email.js"></script>
   <script type="module" src="/seat-view.js"></script>
   <script src="/admin-preview.js" defer></script><!-- defer: runs after the seat-view module -->
   <script src="/admin-photos.js"></script>
