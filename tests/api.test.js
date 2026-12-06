@@ -59,7 +59,7 @@ before(async () => {
     { cwd: ROOT, stdio: "ignore", env: { ...process.env, CI: "1" } });
   await new Promise((r) => twilioFake.listen(TWILIO_PORT, "127.0.0.1", r));
   await new Promise((r) => mailFake.listen(MAIL_PORT, "127.0.0.1", r));
-  dev = spawn(wrangler, ["dev", "--port", String(PORT), "--local-upstream", `127.0.0.1:${PORT}`, "--persist-to", persist, "--var", `ADMIN_TOKEN:${ADMIN}`, "--var", "DEV_CODE_ECHO:1",
+  dev = spawn(wrangler, ["dev", "--port", String(PORT), "--local-upstream", `127.0.0.1:${PORT}`, "--persist-to", persist, "--var", `ADMIN_TOKEN:${ADMIN}`, "--var", "SUPER_ADMIN_TOKEN:super-secret", "--var", "DEV_CODE_ECHO:1",
     "--var", `TWILIO_BASE:http://127.0.0.1:${TWILIO_PORT}`, "--var", "TWILIO_ACCOUNT_SID:ACtest", "--var", "TWILIO_AUTH_TOKEN:tw-secret",
     "--var", "TWILIO_VERIFY_SID:VAtest", "--var", `EMAIL_SINK:http://127.0.0.1:${MAIL_PORT}`],
     { cwd: ROOT, stdio: "ignore", env: { ...process.env, CI: "1" } });
@@ -1213,4 +1213,57 @@ test("seating plan: tables with sizes, numbered seats, placing the people who sa
   assert.equal(garden.extra.length, 3, "no seat numbers on the list: seated, without a numbered seat");
 
   assert.equal((await req(`/api/admin/seating?e=${E}&f=999`, { headers: AUTH })).status, 404);
+});
+
+test("timeline settings: public to read, the owner's token to change, and isolated from the host token", async () => {
+  const SUPER = { authorization: "Bearer super-secret" };
+  const put = (body, headers = SUPER) => req("/api/super/timeline", { method: "PUT", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  // Anyone can read the settings hosts' screens plan with (nothing secret in them)
+  let pub = await (await req("/api/timeline-config")).json();
+  assert.equal(pub.custom, false);
+  assert.equal(pub.config.types.wedding.invite.before, 56);
+  assert.equal(pub.config.vendors[0].id, "standard");
+
+  // Owner routes: no token, a wrong token, and the host master token (ADMIN_TOKEN) are all refused
+  for (const headers of [{}, { authorization: "Bearer nope" }, AUTH]) {
+    assert.equal((await req("/api/super/timeline", { headers })).status, 401);
+    assert.equal((await put(pub.config, headers)).status, 401);
+  }
+  assert.equal((await req("/api/super/whoami", { headers: SUPER })).status, 200);
+
+  // The owner sees the saved settings and the built-in defaults
+  const cur = await (await req("/api/super/timeline", { headers: SUPER })).json();
+  assert.equal(cur.defaults.types.wedding.invite.before, 56);
+
+  // A bad change is explained and saves nothing
+  const bad = JSON.parse(JSON.stringify(cur.config)); bad.types.wedding.rsvp.before = 40;
+  let r = await put(bad);
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /first reminder/i);
+  assert.equal((await (await req("/api/timeline-config")).json()).custom, false);
+
+  // A good change: a slower printer, wedding invitations at 10 weeks. Hosts' reads see it at once.
+  const good = JSON.parse(JSON.stringify(cur.config));
+  good.types.wedding.invite.before = 70;
+  good.vendors.push({ id: "slow", name: "Slow Press", proofDays: 14, productionDays: 21, shippingDays: 10 });
+  r = await put(good);
+  assert.equal(r.status, 200);
+  pub = await (await req("/api/timeline-config")).json();
+  assert.equal(pub.custom, true);
+  assert.equal(pub.config.types.wedding.invite.before, 70);
+  assert.deepEqual(pub.config.vendors.map((v) => v.id), ["standard", "slow"]);
+  assert.equal(pub.config.types.wedding.name, "Wedding");
+
+  // Back to the built-in defaults
+  r = await req("/api/super/timeline", { method: "DELETE", headers: SUPER });
+  assert.equal(r.status, 200);
+  pub = await (await req("/api/timeline-config")).json();
+  assert.deepEqual([pub.custom, pub.config.types.wedding.invite.before], [false, 56]);
+
+  // Guessing the token is slowed down: ten wrong tries from one address, then even the right one waits
+  const ip = { "cf-connecting-ip": "203.0.113.77" };
+  for (let i = 0; i < 10; i++) assert.equal((await req("/api/super/whoami", { headers: { ...ip, authorization: `Bearer guess-${i}` } })).status, 401);
+  assert.equal((await req("/api/super/whoami", { headers: { ...ip, ...SUPER } })).status, 429);
+  assert.equal((await req("/api/super/whoami", { headers: SUPER })).status, 200, "other addresses are unaffected");
 });

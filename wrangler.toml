@@ -18,6 +18,7 @@ database_id = "81e21659-f193-4968-9572-0ee073bde27b"
 migrations_dir = "migrations"
 
 # Secret (not a var): set in the dashboard, or  npx wrangler secret put ADMIN_TOKEN
+# The owner's super admin (/super) has its own secret, SUPER_ADMIN_TOKEN, set the same way (never in git or chat).
 
 [[r2_buckets]]
 binding = "PHOTOS"

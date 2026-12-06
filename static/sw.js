@@ -56,7 +56,7 @@ self.addEventListener("fetch", (e) => {
   // Admin console: always straight from the network, page and files alike. It isn't used
   // offline, and a fresh page with yesterday's cached CSS shows the new parts unstyled.
   const from = req.referrer ? new URL(req.referrer).pathname : "";
-  if (url.pathname.startsWith("/admin") || from.startsWith("/admin")) return;
+  if (url.pathname.startsWith("/admin") || from.startsWith("/admin") || url.pathname.startsWith("/super") || from.startsWith("/super")) return;   // /super: the owner's settings
 
   // Pages: network first (always the latest deploy); cache only when offline.
   // Redirects pass straight through to the browser, never via the cache.

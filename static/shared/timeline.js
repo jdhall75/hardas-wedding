@@ -3,6 +3,17 @@
 // the admin page and the tests all use the same rules.
 //
 //   timelineFor("wedding", "2027-06-12", "2026-12-06") -> { mode, leadDays, steps, dropped, notes }
+//   timelineFor("wedding", "2027-06-12", "2026-12-06", { config, medium: "physical", vendor: "acme" })
+//
+// The numbers are DEFAULTS. The owner can change them in the super admin (/super); the saved
+// config is passed in as `config` (resolveConfig() fills anything missing from the defaults, and
+// cleanTimelineConfig() is the one place that decides what a valid config is: the server and the
+// super admin page both use it).
+//
+// Printed invitations (medium "physical" or "both") need extra steps before the mailing day:
+// order them, having collected every mailing address first. The order date is the mailing day
+// plus the vendor's days to proof, print and ship. If there isn't time for that, the plan falls
+// back to e-invitations and says so.
 //
 // Where the numbers come from: invitation-etiquette guidance (see claude/etiquette-norms.md in
 // the Hostlane project). Each step has an IDEAL number of days before the event, taken from
@@ -19,6 +30,7 @@
 //   past      the event date has passed: only the thank-yous remain.
 
 export const SHORT_NOTICE_DAYS = 14;
+export const MEDIA = ["electronic", "physical", "both"];
 
 /**
  * One row per event type. Every `before` is days before the event; `min` is the closest a
@@ -87,7 +99,24 @@ export const EVENT_TYPES = {
   },
 };
 
+/** Printers and how long they take (the owner edits these). Totals are calendar days. */
+export const DEFAULT_VENDORS = [
+  { id: "standard", name: "Standard printer", proofDays: 10, productionDays: 9, shippingDays: 5 },
+];
+
+/** Everything the owner can tune. `types` is EVENT_TYPES above. */
+export const DEFAULT_CONFIG = {
+  shortNoticeDays: SHORT_NOTICE_DAYS,   // this many days or fewer: digital invitations now, no reply-by day
+  addressDays: 14,                      // printed: have every mailing address this many days before ordering
+  minPrintedMailDays: 21,               // printed: mail no later than this many days before the event, or go digital
+  defaultVendor: "standard",
+  vendors: DEFAULT_VENDORS,
+  types: EVENT_TYPES,
+};
+
 const LABELS = {
+  address: "Have every mailing address collected",
+  order: "Order the printed invitations",
   std: "Send save-the-dates",
   invite: "Send invitations",
   remind1: "First reminder to anyone who hasn't replied",
@@ -97,6 +126,9 @@ const LABELS = {
   seating: "Finish the seating plan",
   thanks: "Send thank-yous",
 };
+
+/** Plain-words names of the steps (also used by the owner's settings page). */
+export const STEP_LABELS = LABELS;
 
 const DAY = 86400000;
 const parse = (s) => {
@@ -109,28 +141,129 @@ const parse = (s) => {
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
 
 /** The event types, for a picker: [{id, name}]. */
-export const eventTypeChoices = () => Object.entries(EVENT_TYPES).map(([id, t]) => ({ id, name: t.name }));
+export const eventTypeChoices = (config = DEFAULT_CONFIG) => Object.entries(config.types).map(([id, t]) => ({ id, name: t.name }));
+
+const isInt = (n) => Number.isInteger(n);
 
 /**
- * @param {string} type      a key of EVENT_TYPES
+ * A full config from whatever was saved: anything missing or not a whole number falls back to
+ * the default, so adding an event type or a field later never breaks a saved config.
+ * Names, `seats` and `confidence` of the types are never taken from the saved copy.
+ */
+export function resolveConfig(saved) {
+  const src = saved && typeof saved === "object" ? saved : {};
+  const types = {};
+  for (const [id, def] of Object.entries(EVENT_TYPES)) {
+    const t = { ...def };
+    for (const [step, fields] of Object.entries(def)) {
+      if (!fields || typeof fields !== "object") continue;           // name, seats, confidence stay as they are
+      t[step] = Object.fromEntries(Object.entries(fields).map(([k, v]) => {
+        const got = src.types?.[id]?.[step]?.[k];
+        return [k, isInt(got) ? got : v];
+      }));
+    }
+    types[id] = t;
+  }
+  const vendors = Array.isArray(src.vendors) && src.vendors.length ? src.vendors.filter((v) => v && typeof v.id === "string") : DEFAULT_VENDORS;
+  const pick = (k) => (isInt(src[k]) ? src[k] : DEFAULT_CONFIG[k]);
+  return {
+    shortNoticeDays: pick("shortNoticeDays"), addressDays: pick("addressDays"), minPrintedMailDays: pick("minPrintedMailDays"),
+    defaultVendor: vendors.some((v) => v.id === src.defaultVendor) ? src.defaultVendor : vendors[0].id,
+    vendors, types,
+  };
+}
+
+const RANGES = { before: [1, 730], min: [0, 365], target: [0, 365], deadline: [1, 730] };
+const FIELD_NAMES = { before: "days before", min: "closest it may get", target: "days after (target)", deadline: "days after (latest)" };
+const VENDOR_FIELDS = { proofDays: "design and proofing days", productionDays: "printing days", shippingDays: "shipping days" };
+
+/**
+ * Checks a config someone typed in. Returns {config} (resolved, safe to save and use) or
+ * {error} in plain words. The rules keep every plan in a sensible order for any lead time:
+ * invitation before reminder before reply-by before last reminder before headcount, a step's
+ * "closest" never past its own ideal, and the same order among the closest days.
+ */
+export function cleanTimelineConfig(raw) {
+  if (!raw || typeof raw !== "object") return { error: "Send the timeline settings." };
+  const bad = (m) => ({ error: m });
+  const num = (v, lo, hi, what) => (isInt(v) && v >= lo && v <= hi ? null : `${what}: a whole number from ${lo} to ${hi}.`);
+  let e;
+  if ((e = num(raw.shortNoticeDays, 1, 60, "Short notice days"))) return bad(e);
+  if ((e = num(raw.addressDays, 0, 90, "Days to collect addresses"))) return bad(e);
+  if ((e = num(raw.minPrintedMailDays, 14, 120, "Latest mailing day for printed invitations"))) return bad(e);
+  if (raw.minPrintedMailDays <= raw.shortNoticeDays) return bad("The latest mailing day for printed invitations must be later than the short-notice cutoff.");
+
+  // vendors
+  const vendors = raw.vendors;
+  if (!Array.isArray(vendors) || !vendors.length || vendors.length > 20) return bad("Keep between 1 and 20 printers.");
+  const seen = new Set();
+  for (const v of vendors) {
+    if (!v || typeof v.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(v.id)) return bad("Each printer needs a short id of lowercase letters, digits and dashes.");
+    if (seen.has(v.id)) return bad(`Two printers share the id ${v.id}.`);
+    seen.add(v.id);
+    const name = String(v.name ?? "").trim();
+    if (!name || name.length > 60) return bad(`Printer ${v.id}: a name up to 60 characters.`);
+    for (const [k, what] of Object.entries(VENDOR_FIELDS)) if ((e = num(v[k], 0, 120, `${name}, ${what}`))) return bad(e);
+  }
+  if (!seen.has(raw.defaultVendor)) return bad("Pick which printer is the default.");
+
+  // types: every default field must be present and in range, and the order rules must hold
+  for (const [id, def] of Object.entries(EVENT_TYPES)) {
+    const t = raw.types?.[id];
+    if (!t) return bad(`${def.name}: missing.`);
+    for (const [step, fields] of Object.entries(def)) {
+      if (!fields || typeof fields !== "object") continue;
+      for (const k of Object.keys(fields)) {
+        const [lo, hi] = RANGES[k];
+        if ((e = num(t[step]?.[k], lo, hi, `${def.name}, ${LABELS[step] ?? step} (${FIELD_NAMES[k]})`))) return bad(e);
+      }
+      if (t[step].min != null && t[step].min > t[step].before) return bad(`${def.name}, ${LABELS[step]}: the closest day can't be later than the ideal day.`);
+    }
+    const chain = ["invite", "remind1", "rsvp", "remind2", "headcount"].filter((k) => t[k]);
+    for (let i = 1; i < chain.length; i++) {
+      const a = t[chain[i - 1]], b = t[chain[i]];
+      if (a.before < b.before || (a.min != null && b.min != null && a.min < b.min)) {   // the invitation has no "closest" day: it is the anchor
+        return bad(`${def.name}: ${LABELS[chain[i - 1]]} must come before or on the same day as ${LABELS[chain[i]].toLowerCase()}.`);
+      }
+    }
+    if (t.std && t.std.before <= t.invite.before) return bad(`${def.name}: save-the-dates must come before the invitations.`);
+    if (t.std && t.std.min > t.std.before) return bad(`${def.name}: save-the-dates' closest day can't be later than the ideal day.`);
+    if (t.thanks.target > t.thanks.deadline) return bad(`${def.name}: the thank-you target can't be later than the latest day.`);
+  }
+  return { config: resolveConfig(raw) };
+}
+
+/** How long a printer takes in all: proofing, printing and shipping. */
+export const vendorDays = (v) => (v ? v.proofDays + v.productionDays + v.shippingDays : 0);
+
+/**
+ * @param {string} type      a key of the config's types (see EVENT_TYPES)
  * @param {string} eventDate "YYYY-MM-DD" (the event's own day)
  * @param {string} today     "YYYY-MM-DD" (passed in, so tests and servers choose the clock)
- * @param {{seating?: boolean}} [opts] seating: false leaves out the seating step
+ * @param {{seating?: boolean, config?: object, medium?: "electronic"|"physical"|"both", vendor?: string}} [opts]
+ *        seating: false leaves out the seating step. config: the owner's settings (default: the
+ *        built-in ones). medium: how invitations go out (default electronic). vendor: the printer's id.
  * @returns {{mode: "full"|"squeezed"|"short"|"past", leadDays: number, type: string,
+ *            medium: string, vendor: string|null,
  *            steps: {id, label, date, daysBefore: number|null, note?: string}[],
  *            dropped: {id, label, why}[], notes: string[]}}
- *          steps are in date order; `daysBefore` is negative after the event.
+ *          steps are in date order; `daysBefore` is negative after the event. `medium` is what the
+ *          plan really uses (printed falls back to electronic when there isn't time to print).
  */
 export function timelineFor(type, eventDate, today, opts = {}) {
-  const spec = EVENT_TYPES[type];
+  const cfg = opts.config ?? DEFAULT_CONFIG;
+  const spec = cfg.types[type];
   if (!spec) throw new Error(`Unknown event type: ${type}`);
   const ev = parse(eventDate), now = parse(today);
   if (Number.isNaN(ev) || Number.isNaN(now)) throw new Error("Dates must be YYYY-MM-DD");
   const lead = Math.round((ev - now) / DAY);
   const on = (daysBefore) => iso(ev - daysBefore * DAY);
   const steps = [], dropped = [], notes = [];
-  const add = (id, daysBefore, note) => steps.push({ id, label: LABELS[id], date: on(daysBefore), daysBefore, ...(note ? { note } : {}) });
+  const add = (id, daysBefore, note, label) => steps.push({ id, label: label ?? LABELS[id], date: on(daysBefore), daysBefore, ...(note ? { note } : {}) });
   const wantSeating = spec.seats && opts.seating !== false;
+  const wantPrinted = MEDIA.includes(opts.medium) && opts.medium !== "electronic";
+  const vendor = cfg.vendors.find((v) => v.id === opts.vendor) ?? cfg.vendors.find((v) => v.id === cfg.defaultVendor) ?? cfg.vendors[0];
+  const result = (mode, medium, vendorName) => ({ mode, leadDays: lead, type, medium, vendor: vendorName, steps: sorted(steps), dropped, notes });
 
   /** Thank-yous come after the event in every mode. */
   const addThanks = () => {
@@ -141,49 +274,68 @@ export function timelineFor(type, eventDate, today, opts = {}) {
   // ---- the event has passed ----
   if (lead < 0) {
     steps.push({ id: "thanks", label: LABELS.thanks, date: today, daysBefore: lead, note: `Send them as soon as you can. Etiquette allows until ${on(-spec.thanks.deadline)}.` });
-    return { mode: "past", leadDays: lead, type, steps, dropped, notes };
+    return result("past", "electronic", null);
   }
 
-  // ---- 14 days or fewer: too short for the formal steps ----
-  if (lead <= SHORT_NOTICE_DAYS) {
+  // ---- short notice: too short for the formal steps ----
+  if (lead <= cfg.shortNoticeDays) {
     add("invite", lead, "Send digital invitations now. At this notice a text or email invitation is the right call.");
     if (wantSeating && lead >= 3) add("seating", Math.min(2, lead), "A quick seating list, if you're seating people.");
     for (const id of ["std", "remind1", "rsvp", "remind2", "headcount"]) {
       if (spec[id]) dropped.push({ id, label: LABELS[id], why: "too short for the formal steps" });
     }
+    if (wantPrinted) notes.push("There isn't time to print and mail invitations, so send digital ones.");
     notes.push("With this little time, skip the formal reply-by day: ask guests to let you know when they can, and check in with a quick message to anyone you haven't heard from.");
     addThanks();
-    return { mode: "short", leadDays: lead, type, steps: sorted(steps), dropped, notes };
+    return result("short", "electronic", null);
   }
 
-  // ---- longer: the invitation anchors the plan ----
+  // ---- longer: the mailing/sending day anchors the plan ----
   const inviteIdeal = spec.invite.before;
-  const squeezed = lead < inviteIdeal;
+  const extra = vendorDays(vendor);
+  let printed = wantPrinted && !!vendor;
+  let mail = Math.min(inviteIdeal, lead);       // days before the event the invitations go out
+  let orderAt = 0;                              // days before the event to order them (printed only)
+  if (printed) {
+    if (lead >= inviteIdeal + extra) { mail = inviteIdeal; orderAt = inviteIdeal + extra; }
+    else if (lead - extra >= cfg.minPrintedMailDays) { mail = lead - extra; orderAt = lead; }   // order today, mail later than ideal
+    else {
+      printed = false;
+      notes.push(`There isn't time to print and mail invitations (${vendor.name} needs about ${extra} days to proof, print and ship, and they should be in the mail at least ${cfg.minPrintedMailDays} days before the event). Send e-invitations instead.`);
+    }
+  }
+  const squeezed = mail < inviteIdeal;
   // After-the-invitation steps shrink together by the same factor when time is short.
-  const f = squeezed ? lead / inviteIdeal : 1;
+  const f = squeezed ? mail / inviteIdeal : 1;
   const place = (id) => {
     const s = spec[id];
-    if (!s) return null;
-    return squeezed ? Math.min(lead - 1, Math.max(s.min ?? 0, Math.round(s.before * f))) : s.before;
+    return squeezed ? Math.min(mail - 1, Math.max(s.min ?? 0, Math.round(s.before * f))) : s.before;
   };
 
   if (spec.std) {
     // A save-the-date only makes sense while it can still arrive well before the invitation
+    const first = printed ? orderAt : mail;
     if (lead >= spec.std.before) add("std", spec.std.before);
-    else if (lead >= spec.std.min && lead - inviteIdeal >= 14) add("std", lead, "Send these now. You are past the ideal date but still have room.");
+    else if (lead >= spec.std.min && lead - first >= 14) add("std", lead, "Send these now. You are past the ideal date but still have room.");
     else dropped.push({ id: "std", label: LABELS.std, why: "not enough time before the invitations" });
   }
-  add("invite", squeezed ? lead : inviteIdeal, squeezed ? "The ideal day has passed, so send these today." : undefined);
+  if (printed) {
+    add("address", Math.min(lead, orderAt + cfg.addressDays),
+      orderAt + cfg.addressDays > lead ? "Collect addresses right away: ordering waits on them." : "Collect them from the invite list so the printer and your labels have them.");
+    add("order", orderAt, orderAt === lead ? `Order today. ${vendor.name} needs about ${extra} days to proof, print and ship.` : `${vendor.name} needs about ${extra} days to proof, print and ship.`);
+  }
+  const sendLabel = printed ? (opts.medium === "both" ? "Mail the printed invitations and send the e-invitations" : "Mail the printed invitations") : undefined;
+  add("invite", mail, squeezed ? (printed ? "Later than ideal, because the printed invitations need time to be made." : "The ideal day has passed, so send these today.") : undefined, sendLabel);
   for (const id of ["remind1", "rsvp", "remind2", "headcount"]) add(id, place(id));
   if (wantSeating) add("seating", place("seating"));
   addThanks();
   if (squeezed) notes.push("There's less time than the usual lead, so every step after the invitations is moved closer together.");
-  return { mode: squeezed ? "squeezed" : "full", leadDays: lead, type, steps: sorted(steps), dropped, notes };
+  return result(squeezed ? "squeezed" : "full", printed ? opts.medium : "electronic", printed ? vendor.name : null);
 }
 
-/** Date order, with the invitation first among steps that share a day (a squeeze can stack them). */
+/** Date order, with the preparation steps ahead of the invitation among steps that share a day. */
 function sorted(steps) {
-  const order = ["std", "invite", "remind1", "rsvp", "remind2", "headcount", "seating", "thanks"];
+  const order = ["std", "address", "order", "invite", "remind1", "rsvp", "remind2", "headcount", "seating", "thanks"];
   return steps.sort((a, b) => a.date.localeCompare(b.date) || order.indexOf(a.id) - order.indexOf(b.id));
 }
 

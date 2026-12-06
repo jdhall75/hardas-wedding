@@ -453,3 +453,109 @@ test("timeline: what's next is the first step dated today or later", () => {
   assert.equal(nextStep(p, "2027-04-18").id, "remind1");
   assert.equal(nextStep(p, "2030-01-01"), null);
 });
+
+// ---- timeline: printed invitations, vendors and the owner's config ----
+import { DEFAULT_CONFIG, cleanTimelineConfig, resolveConfig, vendorDays } from "../static/shared/timeline.js";
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const byId = (p) => Object.fromEntries(p.steps.map((s) => [s.id, s]));
+
+test("timeline config: the built-in settings are valid, and a bad one says why in plain words", () => {
+  assert.ok(cleanTimelineConfig(clone(DEFAULT_CONFIG)).config);
+  const c = clone(DEFAULT_CONFIG);
+  c.types.wedding.rsvp.before = 40;                    // reply-by day before the first reminder
+  assert.match(cleanTimelineConfig(c).error, /Wedding.*first reminder.*before or on the same day/i);
+  const d = clone(DEFAULT_CONFIG); d.types.shower.rsvp.min = 99;
+  assert.match(cleanTimelineConfig(d).error, /closest day can't be later/i);
+  const e = clone(DEFAULT_CONFIG); e.vendors.push({ ...e.vendors[0] });
+  assert.match(cleanTimelineConfig(e).error, /share the id/);
+  const f = clone(DEFAULT_CONFIG); f.defaultVendor = "nope";
+  assert.match(cleanTimelineConfig(f).error, /default/);
+  const g = clone(DEFAULT_CONFIG); g.minPrintedMailDays = g.shortNoticeDays;
+  assert.match(cleanTimelineConfig(g).error, /later than the short-notice/);
+  assert.match(cleanTimelineConfig(null).error, /Send/);
+  const h = clone(DEFAULT_CONFIG); h.types.wedding.invite.before = "56";
+  assert.match(cleanTimelineConfig(h).error, /whole number/);
+  const i = clone(DEFAULT_CONFIG); i.types.wedding.thanks.target = 200;
+  assert.match(cleanTimelineConfig(i).error, /thank-you target/);
+});
+
+test("timeline config: missing or odd saved values fall back to the defaults; names can't be changed", () => {
+  const r = resolveConfig({ types: { wedding: { name: "Hacked", invite: { before: 70 }, rsvp: { before: "x" } } } });
+  assert.equal(r.types.wedding.name, "Wedding");
+  assert.equal(r.types.wedding.invite.before, 70);
+  assert.equal(r.types.wedding.rsvp.before, DEFAULT_CONFIG.types.wedding.rsvp.before);
+  assert.equal(r.vendors[0].id, "standard");
+  assert.equal(resolveConfig(undefined).shortNoticeDays, 14);
+});
+
+test("timeline: a changed number in the config moves the plan", () => {
+  const c = clone(DEFAULT_CONFIG); c.types.wedding.invite.before = 70;
+  const p = timelineFor("wedding", "2027-09-01", "2026-12-06", { config: resolveConfig(c) });
+  assert.equal(byId(p).invite.daysBefore, 70);
+  const q = timelineFor("wedding", "2027-09-01", "2026-12-06", { config: resolveConfig({ ...c, shortNoticeDays: 30 }) });
+  assert.equal(q.mode, "full");
+  assert.equal(timelineFor("wedding", "2027-01-01", "2026-12-06", { config: resolveConfig({ shortNoticeDays: 30 }) }).mode, "short", "26 days is short notice when the cutoff is 30");
+});
+
+test("timeline: printed invitations add address and order steps ahead of the mailing day", () => {
+  const p = timelineFor("wedding", "2027-09-01", "2026-12-06", { medium: "physical" });
+  const at = byId(p), v = vendorDays(DEFAULT_CONFIG.vendors[0]);
+  assert.equal(p.mode, "full");
+  assert.equal(p.medium, "physical");
+  assert.equal(p.vendor, "Standard printer");
+  assert.equal(at.invite.daysBefore, 56, "the mailing day doesn't move");
+  assert.equal(at.order.daysBefore, 56 + v);
+  assert.equal(at.address.daysBefore, 56 + v + DEFAULT_CONFIG.addressDays);
+  assert.match(at.invite.label, /Mail the printed invitations/);
+  assert.ok(p.steps.findIndex((s) => s.id === "address") < p.steps.findIndex((s) => s.id === "order"));
+  assert.ok(p.steps.findIndex((s) => s.id === "order") < p.steps.findIndex((s) => s.id === "invite"));
+  assert.match(timelineFor("wedding", "2027-09-01", "2026-12-06", { medium: "both" }).steps.find((s) => s.id === "invite").label, /and send the e-invitations/);
+  assert.ok(!ids(timelineFor("wedding", "2027-09-01", "2026-12-06")).includes("order"), "electronic has no order step");
+});
+
+test("timeline: a slower printer shifts the order date", () => {
+  const c = clone(DEFAULT_CONFIG);
+  c.vendors.push({ id: "slow", name: "Slow Press", proofDays: 14, productionDays: 21, shippingDays: 10 });
+  const cfg = resolveConfig(c);
+  const fast = byId(timelineFor("wedding", "2027-09-01", "2026-12-06", { config: cfg, medium: "physical" }));
+  const slow = byId(timelineFor("wedding", "2027-09-01", "2026-12-06", { config: cfg, medium: "physical", vendor: "slow" }));
+  assert.equal(slow.order.daysBefore - fast.order.daysBefore, 45 - 24);
+  assert.equal(slow.invite.daysBefore, fast.invite.daysBefore);
+});
+
+test("timeline: not enough time to print mails later, then falls back to digital", () => {
+  const V = vendorDays(DEFAULT_CONFIG.vendors[0]);                     // 24
+  // 70 days: ideal mailing (56) + 24 doesn't fit, but order today and mail at 46 does
+  let p = timelineFor("wedding", "2027-02-14", "2026-12-06", { medium: "physical" });
+  assert.equal(p.leadDays, 70);
+  assert.equal(p.mode, "squeezed");
+  assert.equal(byId(p).order.daysBefore, 70, "order today");
+  assert.equal(byId(p).invite.daysBefore, 70 - V);
+  assert.ok(byId(p).rsvp.daysBefore < 25, "the rest moves in proportion to the later mailing day");
+  // 40 days: 40 - 24 = 16 < 21, so no printing
+  p = timelineFor("wedding", "2027-01-15", "2026-12-06", { medium: "physical" });
+  assert.equal(p.medium, "electronic");
+  assert.equal(p.vendor, null);
+  assert.ok(!ids(p).includes("order"));
+  assert.ok(p.notes.some((n) => /There isn't time to print/.test(n)));
+  // short notice: always digital
+  p = timelineFor("wedding", "2026-12-16", "2026-12-06", { medium: "physical" });
+  assert.equal(p.mode, "short");
+  assert.equal(p.medium, "electronic");
+});
+
+test("timeline: with printed invitations the order still holds for every lead time and type", () => {
+  for (const type of Object.keys(EVENT_TYPES)) {
+    for (const medium of ["electronic", "physical", "both"]) {
+      for (let lead = 0; lead <= 400; lead += 1) {
+        const p = timelineFor(type, addDays("2026-12-06", lead), "2026-12-06", { medium });
+        const dates = p.steps.map((s) => s.date);
+        assert.deepEqual(dates, [...dates].sort(), `${type} ${medium} ${lead}`);
+        assert.ok(dates.every((d) => d >= "2026-12-06"), `${type} ${medium} ${lead}: none in the past`);
+        const day = (id) => p.steps.find((s) => s.id === id)?.date;
+        const chain = ["address", "order", "invite", "remind1", "rsvp", "remind2", "headcount"].map(day).filter(Boolean);
+        assert.deepEqual(chain, [...chain].sort(), `${type} ${medium} ${lead}: chain`);
+      }
+    }
+  }
+});

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Hostlane owner settings</title>
+  <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
+  <!-- The owner's tool: plain and neutral, no theme. Self-contained on purpose (no guest-page styles). -->
+  <style>
+    :root { --ink: #1d2320; --muted: #5a645e; --line: #d8dcd6; --paper: #f7f8f6; --card: #fff; --accent: #2f4a34; --bad: #8a2c2c;
+            --ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.45 var(--ui); font-variant-numeric: tabular-nums lining-nums; }
+    main { max-width: 56rem; margin: 0 auto; padding: 1.25rem 1rem 8rem; }
+    h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+    h2 { font-size: 1.15rem; margin: 2rem 0 .5rem; }
+    h3 { font-size: 1rem; margin: 0; }
+    p { margin: .35rem 0; }
+    .hint { color: var(--muted); font-size: .95rem; }
+    .card { background: var(--card); border: 1px solid var(--line); padding: 1rem; margin-top: .75rem; }
+    label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: .25rem; }
+    input, select, button { font: inherit; padding: .55rem .7rem; border: 1px solid var(--line); background: #fff; color: var(--ink); min-width: 0; }
+    input[type=number] { width: 6rem; text-align: right; }
+    button { cursor: pointer; background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.ghost { background: transparent; color: var(--accent); }
+    button:disabled { opacity: .5; cursor: default; }
+    button.armed { background: var(--bad); border-color: var(--bad); color: #fff; }
+    input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; align-items: end; }
+    .scroll { overflow-x: auto; }              /* wide tables scroll inside their card, not the page */
+    table.vendors { min-width: 36rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+    th, td { text-align: left; padding: .35rem .5rem .35rem 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    th { font-size: .85rem; color: var(--muted); font-weight: 600; }
+    td.num, th.num { text-align: right; }
+    details.type { background: var(--card); border: 1px solid var(--line); margin-top: .5rem; }
+    details.type > summary { padding: .75rem 1rem; cursor: pointer; font-weight: 600; }
+    details.type > div { padding: 0 1rem 1rem; }
+    .badge { display: inline-block; font-size: .8rem; padding: .1rem .5rem; border: 1px solid var(--line); color: var(--muted); margin-left: .5rem; font-weight: 400; }
+    .plan { list-style: none; margin: .5rem 0 0; padding: 0; }
+    .plan li { display: grid; grid-template-columns: 9.5rem 1fr; gap: .25rem .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+    .plan .when small { display: block; color: var(--muted); }
+    .plan .note { grid-column: 2; color: var(--muted); font-size: .92rem; }
+    .plan .gone { color: var(--muted); }
+    #bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: .75rem 1rem; }
+    #bar > div { max-width: 56rem; margin: 0 auto; display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+    #bar .msg { flex: 1 1 16rem; min-height: 1.4rem; font-size: .95rem; }
+    .bad { color: var(--bad); font-weight: 600; }
+    [hidden] { display: none !important; }
+    @media (max-width: 560px) { .plan li { grid-template-columns: 1fr; } .plan .note { grid-column: 1; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Hostlane owner settings</h1>
+  <p class="hint">Timeline rules for every event: when each step should happen, and how printed invitations and printers move it. Changes apply to plans made from now on.</p>
+
+  <!-- Sign in: the owner's token (SUPER_ADMIN_TOKEN). Kept in memory only, so a refresh asks again. -->
+  <section id="signin" class="card">
+    <form id="signin-form">
+      <label for="token">Owner token</label>
+      <div class="grid">
+        <input id="token" type="password" autocomplete="current-password" required>
+        <button type="submit">Sign in</button>
+      </div>
+      <p id="signin-msg" class="bad" role="alert"></p>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <!-- Try it: the plan a host would get, from the settings as they are on this page (saved or not) -->
+    <h2>Try it</h2>
+    <div class="card">
+      <div class="grid">
+        <div><label for="try-type">Event</label><select id="try-type"></select></div>
+        <div><label for="try-date">Event date</label><input id="try-date" type="date"></div>
+        <div><label for="try-today">Today</label><input id="try-today" type="date"></div>
+        <div><label for="try-medium">Invitations</label>
+          <select id="try-medium"><option value="electronic">Email only</option><option value="physical">Printed</option><option value="both">Printed and email</option></select></div>
+        <div><label for="try-vendor">Printer</label><select id="try-vendor"></select></div>
+      </div>
+      <p id="try-head" style="margin-top:.75rem"></p>
+      <ol id="try-plan" class="plan"></ol>
+      <ul id="try-notes" class="hint"></ul>
+    </div>
+
+    <h2>Short notice and printing</h2>
+    <div class="card">
+      <div class="grid">
+        <div><label for="g-short">Short notice: this many days or fewer</label><input id="g-short" type="number" min="1" max="60"></div>
+        <div><label for="g-addr">Collect addresses before ordering (days)</label><input id="g-addr" type="number" min="0" max="90"></div>
+        <div><label for="g-mail">Printed: mail at least this many days before</label><input id="g-mail" type="number" min="14" max="120"></div>
+      </div>
+      <p class="hint">At short notice hosts get digital invitations now and no reply-by day. Printed invitations that can't be made and mailed in time fall back to digital.</p>
+    </div>
+
+    <h2>Printers</h2>
+    <div class="card">
+      <p class="hint">Days to proof, print and ship. A printer's total is added in front of the mailing day to get the order date.</p>
+      <div class="scroll"><table class="vendors">
+        <thead><tr><th>Name</th><th class="num">Proofing</th><th class="num">Printing</th><th class="num">Shipping</th><th class="num">Total</th><th>Default</th><th></th></tr></thead>
+        <tbody id="vendors"></tbody>
+      </table></div>
+      <p><button id="vendor-add" type="button" class="ghost">Add a printer</button></p>
+    </div>
+
+    <h2>Event types</h2>
+    <p class="hint">Days before the event. "Ideal" is where the step lands when there's time; "closest" is the nearest a step may get when time is short.</p>
+    <div id="types"></div>
+  </div>
+</main>
+
+<div id="bar" hidden>
+  <div>
+    <button id="save" type="button">Save changes</button>
+    <button id="revert" type="button" class="ghost">Undo my edits</button>
+    <button id="reset" type="button" class="ghost">Reset to built-in defaults</button>
+    <p id="msg" class="msg" role="status"></p>
+  </div>
+</div>
+<script type="module" src="/super.js"></script>
+</body>
+</html>
