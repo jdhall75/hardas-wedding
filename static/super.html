@@ -78,7 +78,7 @@
         <div><label for="try-today">Today</label><input id="try-today" type="date"></div>
         <div><label for="try-medium">Invitations</label>
           <select id="try-medium"><option value="electronic">Email only</option><option value="physical">Printed</option><option value="both">Printed and email</option></select></div>
-        <div><label for="try-vendor">Printer</label><select id="try-vendor"></select></div>
+        <div><label for="try-style">Invitation style</label><select id="try-style"></select></div>
       </div>
       <p id="try-head" style="margin-top:.75rem"></p>
       <ol id="try-plan" class="plan"></ol>
@@ -95,11 +95,21 @@
       <p class="hint">At short notice hosts get digital invitations now and no reply-by day. Printed invitations that can't be made and mailed in time fall back to digital.</p>
     </div>
 
+    <h2>Invitation styles</h2>
+    <div class="card">
+      <p class="hint">What hosts choose from. Each style is made by one of your printers; hosts never see which. A style's total (its printer's days plus any extra for foil, letterpress or a custom design) is added in front of the mailing day to get the order date.</p>
+      <div class="scroll"><table class="vendors">
+        <thead><tr><th>Style</th><th>Printer</th><th class="num">Extra days</th><th class="num">Total days</th><th>Default</th><th></th></tr></thead>
+        <tbody id="styles"></tbody>
+      </table></div>
+      <p><button id="style-add" type="button" class="ghost">Add a style</button></p>
+    </div>
+
     <h2>Printers</h2>
     <div class="card">
-      <p class="hint">Days to proof, print and ship. A printer's total is added in front of the mailing day to get the order date.</p>
+      <p class="hint">Only you see these. Days to proof, print and ship.</p>
       <div class="scroll"><table class="vendors">
-        <thead><tr><th>Name</th><th class="num">Proofing</th><th class="num">Printing</th><th class="num">Shipping</th><th class="num">Total</th><th>Default</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th class="num">Proofing</th><th class="num">Printing</th><th class="num">Shipping</th><th class="num">Total</th><th></th></tr></thead>
         <tbody id="vendors"></tbody>
       </table></div>
       <p><button id="vendor-add" type="button" class="ghost">Add a printer</button></p>

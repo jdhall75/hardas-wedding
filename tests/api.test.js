@@ -1223,7 +1223,9 @@ test("timeline settings: public to read, the owner's token to change, and isolat
   let pub = await (await req("/api/timeline-config")).json();
   assert.equal(pub.custom, false);
   assert.equal(pub.config.types.wedding.invite.before, 56);
-  assert.equal(pub.config.vendors[0].id, "standard");
+  assert.deepEqual(pub.config.styles, [{ id: "classic", name: "Classic", days: 24 }]);
+  assert.equal(pub.config.vendors, undefined, "hosts' settings carry no printers");
+  for (const secret of ["Standard printer", "standard", "proofDays", "vendor"]) assert.ok(!JSON.stringify(pub).includes(secret), `public settings leak "${secret}"`);
 
   // Owner routes: no token, a wrong token, and the host master token (ADMIN_TOKEN) are all refused
   for (const headers of [{}, { authorization: "Bearer nope" }, AUTH]) {
@@ -1247,12 +1249,15 @@ test("timeline settings: public to read, the owner's token to change, and isolat
   const good = JSON.parse(JSON.stringify(cur.config));
   good.types.wedding.invite.before = 70;
   good.vendors.push({ id: "slow", name: "Slow Press", proofDays: 14, productionDays: 21, shippingDays: 10 });
+  good.styles.push({ id: "foil", name: "Gold foil", vendor: "slow", extraDays: 7 });
   r = await put(good);
   assert.equal(r.status, 200);
   pub = await (await req("/api/timeline-config")).json();
   assert.equal(pub.custom, true);
   assert.equal(pub.config.types.wedding.invite.before, 70);
-  assert.deepEqual(pub.config.vendors.map((v) => v.id), ["standard", "slow"]);
+  assert.deepEqual(pub.config.styles, [{ id: "classic", name: "Classic", days: 24 }, { id: "foil", name: "Gold foil", days: 52 }]);
+  assert.ok(!JSON.stringify(pub).includes("Slow Press"), "still no printer names for hosts");
+  assert.equal((await (await req("/api/super/timeline", { headers: SUPER })).json()).config.vendors.length, 2, "the owner sees the printers");
   assert.equal(pub.config.types.wedding.name, "Wedding");
 
   // Back to the built-in defaults

@@ -1,7 +1,8 @@
 // The timeline settings the owner of Hostlane can tune (the "super admin"), and the read-only copy
 // hosts' screens use to build their plan.
 //
-//   GET    /api/timeline-config     -> {config, custom}              public: nothing secret, hosts need it to plan
+//   GET    /api/timeline-config     -> {config, custom}              public, for hosts' plans: the timing rules and invitation
+//                                                                    styles (with days each takes), but NOT the printers: hosts never see who prints
 //   GET    /api/super/whoami        -> {ok: true}                    checks the owner's token
 //   GET    /api/super/timeline      -> {config, defaults, custom, updatedAt}
 //   PUT    /api/super/timeline      -> body: the config; checked by cleanTimelineConfig(), then saved
@@ -12,7 +13,7 @@
 // settings are out of reach of every host. If it isn't set, the routes refuse everyone.
 // Wrong guesses are counted per IP (the same table the sign-in uses) and slow down after 10.
 import { json, safeEqual } from "./util.js";
-import { DEFAULT_CONFIG, cleanTimelineConfig, resolveConfig } from "#shared/timeline.js";
+import { DEFAULT_CONFIG, cleanTimelineConfig, resolveConfig, publicConfig } from "#shared/timeline.js";
 
 const MAX_BODY = 64 * 1024;
 const FAILS_PER_IP = 10;            // wrong tokens per 15 minutes
@@ -48,7 +49,7 @@ async function checkSuper(request, db, env) {
 export async function handle(request, db, env, method, path) {
   if (method === "GET" && path === "/api/timeline-config") {
     const { config, custom } = await load(db);
-    return json({ config, custom });
+    return json({ config: publicConfig(config), custom });
   }
   if (!path.startsWith("/api/super/")) return null;
 

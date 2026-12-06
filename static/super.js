@@ -6,7 +6,7 @@
 // built with timelineFor(), so what you see here is exactly what a host will get.
 //
 // The owner's token is kept in memory only. A refresh asks for it again.
-import { timelineFor, cleanTimelineConfig, STEP_LABELS, vendorDays } from "/shared/timeline.js";
+import { timelineFor, cleanTimelineConfig, STEP_LABELS, vendorDays, styleDays } from "/shared/timeline.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -106,19 +106,20 @@ function build() {
     $(id).oninput = () => { draft[key] = num($(id)); changed(); };
   }
   buildVendors();
+  buildStyles();
   // "Try it" pickers
   $("try-type").replaceChildren(...Object.entries(draft.types).map(([id, t]) => el("option", { value: id, text: t.name })));
   const today = new Date().toLocaleDateString("en-CA");
   $("try-today").value = today;
   const d = new Date(); d.setDate(d.getDate() + 120);
   $("try-date").value = d.toLocaleDateString("en-CA");
-  for (const id of ["try-type", "try-date", "try-today", "try-medium", "try-vendor"]) $(id).oninput = preview;
+  for (const id of ["try-type", "try-date", "try-today", "try-medium", "try-style"]) $(id).oninput = preview;
 }
 
 function buildVendors() {
   const rows = draft.vendors.map((v, i) => {
     const total = el("td", { class: "num", text: String(vendorDays(v)) });
-    const upd = () => { total.textContent = String(vendorDays(v)); };
+    const upd = () => { total.textContent = String(vendorDays(v)); refreshStyleTotals(); };
     const mk = (k, label) => {
       const inp = field(`vendors.${i}.${k}`, v[k], 0, 120, `${v.name}: ${label}`);
       inp.addEventListener("input", upd);
@@ -127,27 +128,63 @@ function buildVendors() {
     const name = el("input", { type: "text", maxlength: 60, "aria-label": `Printer ${i + 1} name`, style: "width:100%" });
     name.value = v.name;
     name.addEventListener("input", () => { v.name = name.value; changed(); });
-    const def = el("input", { type: "radio", name: "default-vendor", "aria-label": `${v.name} is the default printer` });
-    def.checked = draft.defaultVendor === v.id;
-    def.addEventListener("change", () => { draft.defaultVendor = v.id; changed(); });
+    name.addEventListener("change", buildStyles);        // the printer pickers in the styles table show the new name
+    const usedBy = draft.styles.filter((x) => x.vendor === v.id).map((x) => x.name);
     const rm = el("button", { type: "button", class: "ghost", text: "Remove", "aria-label": `Remove ${v.name}` });
-    rm.disabled = draft.vendors.length === 1;
-    rm.addEventListener("click", () => {
-      draft.vendors.splice(i, 1);
-      if (draft.defaultVendor === v.id) draft.defaultVendor = draft.vendors[0].id;
-      buildVendors(); changed();
-    });
-    return el("tr", {}, el("td", {}, name), mk("proofDays", "proofing days"), mk("productionDays", "printing days"), mk("shippingDays", "shipping days"), total, el("td", {}, def), el("td", {}, rm));
+    rm.disabled = draft.vendors.length === 1 || usedBy.length > 0;
+    if (usedBy.length) rm.title = `Used by ${usedBy.join(", ")}. Move those styles to another printer first.`;
+    rm.addEventListener("click", () => { draft.vendors.splice(i, 1); buildVendors(); buildStyles(); changed(); });
+    return el("tr", {}, el("td", {}, name), mk("proofDays", "proofing days"), mk("productionDays", "printing days"), mk("shippingDays", "shipping days"), total, el("td", {}, rm));
   });
   $("vendors").replaceChildren(...rows);
 }
+
+/** Styles: what hosts pick. Each names the printer that makes it (hosts never see that). */
+function buildStyles() {
+  const rows = draft.styles.map((x, i) => {
+    const total = el("td", { class: "num", "data-total": x.id, text: String(styleDays(draft, x)) });
+    const pick = el("select", { "aria-label": `${x.name}: printer` },
+      ...draft.vendors.map((v) => { const o = el("option", { value: v.id, text: v.name }); if (v.id === x.vendor) o.selected = true; return o; }));
+    pick.addEventListener("change", () => { x.vendor = pick.value; buildVendors(); changed(); refreshStyleTotals(); });
+    const name = el("input", { type: "text", maxlength: 60, "aria-label": `Style ${i + 1} name`, style: "width:100%" });
+    name.value = x.name;
+    name.addEventListener("input", () => { x.name = name.value; changed(); });
+    const extra = field(`styles.${i}.extraDays`, x.extraDays, 0, 120, `${x.name}: extra days`);
+    extra.addEventListener("input", refreshStyleTotals);
+    const def = el("input", { type: "radio", name: "default-style", "aria-label": `${x.name} is the default style` });
+    def.checked = draft.defaultStyle === x.id;
+    def.addEventListener("change", () => { draft.defaultStyle = x.id; changed(); });
+    const rm = el("button", { type: "button", class: "ghost", text: "Remove", "aria-label": `Remove ${x.name}` });
+    rm.disabled = draft.styles.length === 1;
+    rm.addEventListener("click", () => {
+      draft.styles.splice(i, 1);
+      if (draft.defaultStyle === x.id) draft.defaultStyle = draft.styles[0].id;
+      buildStyles(); buildVendors(); changed();
+    });
+    return el("tr", {}, el("td", {}, name), el("td", {}, pick), el("td", { class: "num" }, extra), total, el("td", {}, def), el("td", {}, rm));
+  });
+  $("styles").replaceChildren(...rows);
+}
+
+/** Keep each style's total days right while a printer's or style's numbers are being typed. */
+function refreshStyleTotals() {
+  for (const x of draft.styles) { const c = document.querySelector(`[data-total="${x.id}"]`); if (c) c.textContent = String(styleDays(draft, x)); }
+}
+
+$("style-add").addEventListener("click", () => {
+  if (draft.styles.length >= 50) return;
+  let n = draft.styles.length + 1;
+  while (draft.styles.some((x) => x.id === `style-${n}`)) n++;
+  draft.styles.push({ id: `style-${n}`, name: `Style ${n}`, vendor: draft.vendors[0].id, extraDays: 0 });
+  buildStyles(); buildVendors(); changed();
+});
 
 $("vendor-add").addEventListener("click", () => {
   if (draft.vendors.length >= 20) return;
   let n = draft.vendors.length + 1;
   while (draft.vendors.some((v) => v.id === `printer-${n}`)) n++;
   draft.vendors.push({ id: `printer-${n}`, name: `Printer ${n}`, proofDays: 10, productionDays: 9, shippingDays: 5 });
-  buildVendors(); changed();
+  buildVendors(); buildStyles(); changed();
 });
 
 // ---- checking, the preview and the buttons: run after every edit ----
@@ -159,15 +196,15 @@ function changed() {
   $("revert").disabled = !dirty;
   if (error) say(error, true);
   else say(dirty ? "You have unsaved changes." : "Saved. Plans use these settings.");
-  syncVendorPicker();
+  syncStylePicker();
   preview();
 }
 window.addEventListener("beforeunload", (e) => { if (draft && JSON.stringify(draft) !== JSON.stringify(saved)) e.preventDefault(); });
 
-function syncVendorPicker() {
-  const sel = $("try-vendor"), keep = sel.value;
-  sel.replaceChildren(...lastGood.vendors.map((v) => el("option", { value: v.id, text: `${v.name} (${vendorDays(v)} days)` })));
-  sel.value = lastGood.vendors.some((v) => v.id === keep) ? keep : lastGood.defaultVendor;
+function syncStylePicker() {
+  const sel = $("try-style"), keep = sel.value;
+  sel.replaceChildren(...lastGood.styles.map((x) => el("option", { value: x.id, text: `${x.name} (${styleDays(lastGood, x)} days)` })));
+  sel.value = lastGood.styles.some((x) => x.id === keep) ? keep : lastGood.defaultStyle;
   sel.disabled = $("try-medium").value === "electronic";
 }
 
@@ -177,11 +214,11 @@ const fmt = (iso) => dayFmt.format(new Date(`${iso}T00:00:00Z`));
 /** "Try it": the plan a host would get from the settings on this page. */
 function preview() {
   const type = $("try-type").value, date = $("try-date").value, today = $("try-today").value;
-  $("try-vendor").disabled = $("try-medium").value === "electronic";
+  $("try-style").disabled = $("try-medium").value === "electronic";
   if (!type || !date || !today) { $("try-head").textContent = "Pick an event date."; $("try-plan").replaceChildren(); $("try-notes").replaceChildren(); return; }
-  const plan = timelineFor(type, date, today, { config: lastGood, medium: $("try-medium").value, vendor: $("try-vendor").value });
+  const plan = timelineFor(type, date, today, { config: lastGood, medium: $("try-medium").value, style: $("try-style").value });
   const mode = { full: "Full plan", squeezed: "Squeezed to fit", short: "Short notice", past: "Event has passed" }[plan.mode];
-  $("try-head").textContent = `${mode}. ${plan.leadDays} days to go.` + (plan.vendor ? ` Printed with ${plan.vendor}.` : "");
+  $("try-head").textContent = `${mode}. ${plan.leadDays} days to go.` + (plan.style ? ` Style: ${plan.style}${plan.vendor ? `, made by ${plan.vendor} (hosts don't see this)` : ""}.` : "");
   $("try-plan").replaceChildren(...plan.steps.map((s) => {
     const when = s.daysBefore == null ? "" : s.daysBefore > 0 ? `${s.daysBefore} days before` : s.daysBefore === 0 ? "event day" : `${-s.daysBefore} days after`;
     return el("li", {}, el("div", { class: "when" }, fmt(s.date), el("small", { text: when })), el("div", { text: s.label }), ...(s.note ? [el("div", { class: "note", text: s.note })] : []));

@@ -46,7 +46,7 @@
  *   RSVPs (see rsvps.js): GET/POST /api/rsvp/<token> for the household's own link;
  *   GET/PUT /api/admin/rsvp-settings?e= (reply-by day, meals); GET /api/admin/rsvps.csv?e=
  *   GET/PUT /api/admin/seating?e=&f=         -> the seating plan: seat the people who said yes (see plan.js)
- *   GET  /api/timeline-config               -> the planning timeline's settings (public); the owner edits them under /api/super/ (see timeline-config.js)
+ *   GET  /api/timeline-config               -> the planning timeline's settings, without printers (public); the owner edits them under /api/super/ (see timeline-config.js)
  *   GET/PUT /api/admin/theme?e=              -> {theme, accent}: the look of guest pages, email and print
  *   GET/PUT /api/admin/email-settings?e=; POST /api/admin/emails/{preview,test,send}?e= (see mailer.js)
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)

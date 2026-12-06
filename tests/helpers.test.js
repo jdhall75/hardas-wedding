@@ -455,7 +455,7 @@ test("timeline: what's next is the first step dated today or later", () => {
 });
 
 // ---- timeline: printed invitations, vendors and the owner's config ----
-import { DEFAULT_CONFIG, cleanTimelineConfig, resolveConfig, vendorDays } from "../static/shared/timeline.js";
+import { DEFAULT_CONFIG, cleanTimelineConfig, resolveConfig, vendorDays, styleDays, publicConfig } from "../static/shared/timeline.js";
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const byId = (p) => Object.fromEntries(p.steps.map((s) => [s.id, s]));
 
@@ -468,8 +468,14 @@ test("timeline config: the built-in settings are valid, and a bad one says why i
   assert.match(cleanTimelineConfig(d).error, /closest day can't be later/i);
   const e = clone(DEFAULT_CONFIG); e.vendors.push({ ...e.vendors[0] });
   assert.match(cleanTimelineConfig(e).error, /share the id/);
-  const f = clone(DEFAULT_CONFIG); f.defaultVendor = "nope";
-  assert.match(cleanTimelineConfig(f).error, /default/);
+  const f = clone(DEFAULT_CONFIG); f.defaultStyle = "nope";
+  assert.match(cleanTimelineConfig(f).error, /which style is the default/);
+  const f2 = clone(DEFAULT_CONFIG); f2.styles[0].vendor = "ghost";
+  assert.match(cleanTimelineConfig(f2).error, /pick a printer/);
+  const f3 = clone(DEFAULT_CONFIG); f3.styles.push({ ...f3.styles[0] });
+  assert.match(cleanTimelineConfig(f3).error, /Two styles share the id/);
+  const f4 = clone(DEFAULT_CONFIG); f4.styles[0].extraDays = -1;
+  assert.match(cleanTimelineConfig(f4).error, /extra days/i);
   const g = clone(DEFAULT_CONFIG); g.minPrintedMailDays = g.shortNoticeDays;
   assert.match(cleanTimelineConfig(g).error, /later than the short-notice/);
   assert.match(cleanTimelineConfig(null).error, /Send/);
@@ -485,7 +491,11 @@ test("timeline config: missing or odd saved values fall back to the defaults; na
   assert.equal(r.types.wedding.invite.before, 70);
   assert.equal(r.types.wedding.rsvp.before, DEFAULT_CONFIG.types.wedding.rsvp.before);
   assert.equal(r.vendors[0].id, "standard");
+  assert.equal(r.styles[0].id, "classic");
   assert.equal(resolveConfig(undefined).shortNoticeDays, 14);
+  // a style that names a printer we don't have is dropped, and there is always a style
+  const orphan = resolveConfig({ styles: [{ id: "x", name: "X", vendor: "ghost", extraDays: 0 }] });
+  assert.deepEqual(orphan.styles.map((x) => x.id), ["classic"]);
 });
 
 test("timeline: a changed number in the config moves the plan", () => {
@@ -513,14 +523,41 @@ test("timeline: printed invitations add address and order steps ahead of the mai
   assert.ok(!ids(timelineFor("wedding", "2027-09-01", "2026-12-06")).includes("order"), "electronic has no order step");
 });
 
-test("timeline: a slower printer shifts the order date", () => {
+test("timeline: the style chosen decides the order date, through its printer and its own extra days", () => {
   const c = clone(DEFAULT_CONFIG);
   c.vendors.push({ id: "slow", name: "Slow Press", proofDays: 14, productionDays: 21, shippingDays: 10 });
+  c.styles.push({ id: "foil", name: "Gold foil", vendor: "slow", extraDays: 7 });
   const cfg = resolveConfig(c);
-  const fast = byId(timelineFor("wedding", "2027-09-01", "2026-12-06", { config: cfg, medium: "physical" }));
-  const slow = byId(timelineFor("wedding", "2027-09-01", "2026-12-06", { config: cfg, medium: "physical", vendor: "slow" }));
-  assert.equal(slow.order.daysBefore - fast.order.daysBefore, 45 - 24);
-  assert.equal(slow.invite.daysBefore, fast.invite.daysBefore);
+  const classic = timelineFor("wedding", "2027-09-01", "2026-12-06", { config: cfg, medium: "physical", style: "classic" });
+  const foil = timelineFor("wedding", "2027-09-01", "2026-12-06", { config: cfg, medium: "physical", style: "foil" });
+  assert.equal(foil.steps.find((s) => s.id === "order").daysBefore - classic.steps.find((s) => s.id === "order").daysBefore, 52 - 24);
+  assert.equal(foil.steps.find((s) => s.id === "invite").daysBefore, classic.steps.find((s) => s.id === "invite").daysBefore);
+  assert.equal(foil.style, "Gold foil");
+  assert.equal(foil.vendor, "Slow Press", "the owner's view names the printer");
+  assert.equal(styleDays(cfg, cfg.styles[1]), 52);
+  // an unknown style falls back to the default one
+  assert.equal(timelineFor("wedding", "2027-09-01", "2026-12-06", { config: cfg, medium: "physical", style: "nope" }).style, "Classic");
+});
+
+test("timeline: hosts never see a printer: not in the settings they read, nor in any plan they get", () => {
+  const c = clone(DEFAULT_CONFIG);
+  c.vendors.push({ id: "slow", name: "Slow Press", proofDays: 14, productionDays: 21, shippingDays: 10 });
+  c.styles.push({ id: "foil", name: "Gold foil", vendor: "slow", extraDays: 7 });
+  const cfg = resolveConfig(c), pub = publicConfig(cfg);
+  assert.equal(pub.vendors, undefined);
+  assert.deepEqual(pub.styles, [{ id: "classic", name: "Classic", days: 24 }, { id: "foil", name: "Gold foil", days: 52 }]);
+  const text = JSON.stringify(pub);
+  for (const secret of ["Slow Press", "Standard printer", "slow", "standard", "proofDays", "vendor"]) assert.ok(!text.includes(secret), `public settings leak "${secret}"`);
+  // a plan from the public settings equals the owner's plan, step for step, and carries no printer
+  for (const [date, style] of [["2027-09-01", "foil"], ["2027-02-14", "classic"], ["2027-01-15", "foil"], ["2026-12-16", "foil"]]) {
+    const owner = timelineFor("wedding", date, "2026-12-06", { config: cfg, medium: "both", style });
+    const host = timelineFor("wedding", date, "2026-12-06", { config: pub, medium: "both", style });
+    assert.deepEqual(host.steps, owner.steps, `${date} ${style}`);
+    assert.deepEqual(host.notes, owner.notes);
+    assert.equal(host.vendor, null);
+    const hostText = JSON.stringify(host);
+    for (const secret of ["Slow Press", "Standard printer", "printer"]) assert.ok(!hostText.includes(secret), `a host's plan leaks "${secret}"`);
+  }
 });
 
 test("timeline: not enough time to print mails later, then falls back to digital", () => {
