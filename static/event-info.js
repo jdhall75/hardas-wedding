@@ -9,7 +9,9 @@
 //   EventInfo.load()      -> fetch it (pages that don't fetch /api/event themselves)
 //   EventInfo.fill(tpl), EventInfo.hosts(), EventInfo.info, EventInfo.slug()
 // The last answer is kept per event, so a return visit paints at once, before the network.
-"use strict";
+// Loaded as a module (<script type="module">) so it can share /shared/event-text.js with
+// the Svelte pages. It still sets the global EventInfo for the classic scripts.
+import { hostsOf, titleOf, fillText, infoFrom } from "/shared/event-text.js";
 
 const EventInfo = (() => {
   const params = new URLSearchParams(location.search);
@@ -19,9 +21,9 @@ const EventInfo = (() => {
   const KEY = `event.info.${EVENT}`;
   let info = (() => { try { return JSON.parse(get(KEY)) || null; } catch { return null; } })();
 
-  const hosts = (i = info) => i?.hosts || i?.title || "the hosts";
-  const title = (i = info) => i?.title || i?.hosts || "our event";
-  const fill = (tpl, i = info) => tpl.replace(/\{(title|hosts)\}/g, (_, k) => (k === "hosts" ? hosts(i) : title(i)));
+  const hosts = (i = info) => hostsOf(i);
+  const title = (i = info) => titleOf(i);
+  const fill = (tpl, i = info) => fillText(tpl, i);
   /** A file-name-safe stem: the event's web address. */
   const slug = () => EVENT || "event";
 
@@ -35,13 +37,7 @@ const EventInfo = (() => {
 
   function use(json) {
     if (!json) return;
-    const first = json.functions?.length ? Math.min(...json.functions.map((f) => f.startsAt)) : null;
-    let date = null;
-    try {
-      date = first == null ? null : new Intl.DateTimeFormat("en-US", { timeZone: json.tz || undefined, month: "numeric", day: "numeric", year: "numeric" })
-        .format(first).replace(/\//g, ".");
-    } catch {}
-    info = { title: json.title ?? null, hosts: json.hosts ?? null, date };
+    info = infoFrom(json);
     try { localStorage.setItem(KEY, JSON.stringify(info)); } catch {}
     apply();
     document.dispatchEvent(new CustomEvent("eventinfo", { detail: info }));
@@ -59,3 +55,4 @@ const EventInfo = (() => {
 
   return { use, load, apply, fill, hosts, title, slug, get info() { return info; } };
 })();
+globalThis.EventInfo = EventInfo;

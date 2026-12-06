@@ -77,10 +77,16 @@ async function names(q, event = "test") {
 }
 
 // ---- tests ------------------------------------------------------------------
-test("static assets served without the Worker", async () => {
-  const r = await req("/");
-  assert.equal(r.status, 200);
-  assert.match(await r.text(), /Find your seat/i);
+test("pages: Svelte routes and the not-yet-ported static pages", async () => {
+  // "/" is a Svelte page rendered in the browser (ssr = false): the server sends the shell
+  const home = await req("/");
+  assert.equal(home.status, 200);
+  assert.match(await home.text(), /_app\/immutable/);
+  // old pages still come straight from static/
+  const share = await req("/share");
+  assert.equal(share.status, 200);
+  assert.match(await share.text(), /Share your photos/i);
+  assert.equal((await req("/health")).status, 200);
 });
 
 test("admin requires auth", async () => {

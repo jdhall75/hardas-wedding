@@ -4,29 +4,19 @@
 //   SeatView.option(guest, query, index) -> <li role="option"> for a suggestion list
 //   SeatView.card()                      -> the seat card's contents (append once)
 //   SeatView.fill(root, guest)           -> put one guest's seating into that card
-"use strict";
+// Loaded as a module (<script type="module">) so it can share /shared/seat-match.js
+// with the Svelte seat finder. It still sets the global SeatView for the classic scripts.
+import { fold, segments, seatLines } from "/shared/seat-match.js";
 
 const SeatView = (() => {
-  /** Same folding as the server, used only to highlight the matched part. */
-  const fold = (s) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
-
-  /** A name with each typed word's prefix in <mark>. */
+  /** A name with each typed word's prefix in <mark> (the matching itself is in seat-match.js). */
   function highlight(name, q) {
     const frag = document.createDocumentFragment();
-    const tokens = fold(q).split(/\s+/).filter(Boolean);
-    for (const w of name.split(/(\s+|-)/)) {          // keep separators
-      const fw = fold(w).replace(/[^\p{L}\p{N}]/gu, "");
-      const tok = tokens.find((t) => fw.startsWith(t));
-      if (!tok) { frag.append(w); continue; }
-      // walk original chars until we've covered tok.length folded alnum chars
-      let n = 0, i = 0;
-      while (i < w.length && n < tok.length) {
-        if (/[\p{L}\p{N}]/u.test(fold(w[i]))) n++;
-        i++;
-      }
+    for (const { text, mark } of segments(name, q)) {
+      if (!mark) { frag.append(text); continue; }
       const m = document.createElement("mark");
-      m.textContent = w.slice(0, i);
-      frag.append(m, w.slice(i));
+      m.textContent = text;
+      frag.append(m);
     }
     return frag;
   }
@@ -66,12 +56,14 @@ const SeatView = (() => {
       el.textContent = text || "";
       el.hidden = !text;
     };
-    set(".guest-name", g.name);
-    set(".party", g.party);
-    set(".table-name", g.table);
-    set(".seat", g.seat ? `Seat ${g.seat}` : "");
-    set(".tablemates", g.tablemates?.length ? `Joining you: ${g.tablemates.join(", ")}` : "");
+    const l = seatLines(g);
+    set(".guest-name", l.name);
+    set(".party", l.party);
+    set(".table-name", l.table);
+    set(".seat", l.seat);
+    set(".tablemates", l.tablemates);
   }
 
   return { fold, highlight, option, card, fill };
 })();
+globalThis.SeatView = SeatView;
