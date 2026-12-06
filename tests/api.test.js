@@ -1112,3 +1112,105 @@ test("themes: the hosts choose, guest pages, RSVPs and emails follow, bad choice
   assert.deepEqual(t, { theme: "forest", accent: null });
   assert.deepEqual((await (await guest(`/api/event?e=${E}`, E)).json()).theme, { theme: "forest", accent: null });
 });
+
+test("seating plan: tables with sizes, numbered seats, placing the people who said yes", async () => {
+  const E = "plan-ev";
+  const fid = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Dinner", startsAt: Date.now() + 5 * 86400e3, seating: true })).json()).id;
+  const imp = await (await req(`/api/admin/households/import?e=${E}`, { method: "POST", headers: { ...AUTH, "content-type": "text/csv" },
+    body: "Guest,Household\nAsha Rao,The Raos\nVik Rao,The Raos\nKid Rao,The Raos\nJen Park,The Parks\nLee Wu,The Wus\n" })).json();
+  const hh = Object.fromEntries(imp.households.map((h) => [h.name, h]));
+  const person = (h, name) => h.people.find((p) => p.name === name).id;
+  const reply = async (h, answers) => req(`/api/rsvp/${h.rsvpToken}`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ people: h.people.map((p) => ({ id: p.id, attending: { [fid]: answers[p.name] ?? false } })) }) });
+  assert.equal((await reply(hh["The Raos"], { "Asha Rao": true, "Vik Rao": true, "Kid Rao": true })).status, 200);
+  assert.equal((await reply(hh["The Parks"], { "Jen Park": true })).status, 200);
+  assert.equal((await reply(hh["The Wus"], {})).status, 200);
+  const plan = async () => (await (await req(`/api/admin/seating?e=${E}&f=${fid}`, { headers: AUTH })).json());
+  const put = (body) => jsonReq(`/api/admin/seating?e=${E}&f=${fid}`, "PUT", body);
+
+  // Only the people who said yes are offered; nobody is placed yet
+  let p = await plan();
+  assert.deepEqual(p.households.map((h) => [h.name, h.people.length]), [["The Parks", 1], ["The Raos", 3]]);
+  assert.deepEqual(p.tables, []);
+
+  // No table yet, and no size to make one from
+  let r = await put({ assign: [{ personId: person(hh["The Parks"], "Jen Park"), table: "Table 1" }] });
+  assert.equal(r.status, 404);
+  assert.match((await r.json()).error, /Add it first/);
+  r = await put({ tables: { add: [{}] } });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /Set seats per table first/);
+  assert.equal((await put({ tableSize: 0 })).status, 400);
+
+  // Set the size, add tables: they exist while empty, with numbered seats
+  p = await (await put({ tableSize: 4, tables: { add: [{}, {}, { name: "Head table", size: 2 }] } })).json();
+  assert.equal(p.tableSize, 4);
+  assert.deepEqual(p.tables.map((t) => [t.name, t.size, t.slots.length, t.seated]), [["Head table", 2, 2, 0], ["Table 1", 4, 4, 0], ["Table 2", 4, 4, 0]]);
+  assert.equal((await put({ tables: { add: [{ name: "table 1" }] } })).status, 409, "same name however typed");
+
+  // A household sits together: first free seats, in order
+  const raos = ["Asha Rao", "Vik Rao", "Kid Rao"].map((n) => ({ personId: person(hh["The Raos"], n), table: "Table 1" }));
+  p = await (await put({ assign: raos })).json();
+  const t1 = p.tables.find((t) => t.name === "Table 1");
+  assert.deepEqual(t1.slots.map((s) => s?.name ?? null), ["Asha Rao", "Vik Rao", "Kid Rao", null]);
+  assert.equal(t1.slots[0].party, "The Raos");
+  assert.equal(p.households.find((h) => h.name === "The Raos").people[1].seat, "2");
+
+  // The seats are on the list guests search
+  const list = (await (await req(`/api/admin/guests?e=${E}&f=${fid}`, { headers: AUTH })).json()).guests;
+  assert.deepEqual(list.map((g) => [g.name, g.table, g.seat]), [["Asha Rao", "Table 1", "1"], ["Kid Rao", "Table 1", "3"], ["Vik Rao", "Table 1", "2"]]);
+
+  // Full tables, taken seats and wrong seat numbers are refused, and nothing half-applies
+  const jen = person(hh["The Parks"], "Jen Park");
+  r = await put({ assign: [{ personId: jen, table: "Table 1", seat: 2 }] });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /Seat 2 at Table 1 is taken by Vik Rao/);
+  assert.equal((await put({ assign: [{ personId: jen, table: "Table 1", seat: 9 }] })).status, 400);
+  p = await (await put({ assign: [{ personId: jen, table: "Table 1" }] })).json();
+  assert.equal(p.tables.find((t) => t.name === "Table 1").slots[3].name, "Jen Park");
+  const leeAnswer = person(hh["The Wus"], "Lee Wu");
+  assert.equal((await put({ assign: [{ personId: leeAnswer, table: "Table 2" }] })).status, 400, "said no");
+  // A batch with one bad change applies none of it: Kid's move to Table 2 is undone by Vik's clash with Asha in seat 1
+  r = await put({ assign: [{ personId: person(hh["The Raos"], "Kid Rao"), table: "Table 2" }, { personId: person(hh["The Raos"], "Vik Rao"), table: "Table 1", seat: 1 }] });
+  assert.equal(r.status, 409);
+  assert.equal((await plan()).tables.find((t) => t.name === "Table 2").seated, 0);
+
+  // Moving: leaves the old seat, takes a free one
+  p = await (await put({ assign: [{ personId: jen, table: "Table 2", seat: 3 }] })).json();
+  assert.equal(p.tables.find((t) => t.name === "Table 1").slots[3], null);
+  assert.equal(p.tables.find((t) => t.name === "Table 2").slots[2].name, "Jen Park");
+
+  // Resizing and removing never strand people
+  r = await put({ tables: { resize: [{ name: "Table 1", size: 2 }] } });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /Move them first/);
+  assert.equal((await put({ tables: { remove: ["Table 2"] } })).status, 400);
+  assert.equal((await put({ tables: { resize: [{ name: "Table 2", size: 2 }] } })).status, 400, "Jen is in seat 3");
+  assert.equal((await put({ assign: [{ personId: jen, table: "" }] })).status, 200);       // unseat first, then the table can go
+  p = await (await put({ tables: { remove: ["Table 2"], resize: [{ name: "Head table", size: 3 }] } })).json();
+  assert.deepEqual(p.tables.map((t) => [t.name, t.size]), [["Head table", 3], ["Table 1", 4]]);
+
+  // Renaming a person renames the seat; changing an answer to no flags it; removing the person removes the seat
+  const asha = person(hh["The Raos"], "Asha Rao");
+  const hs = await (await req(`/api/admin/households?e=${E}`, { headers: AUTH })).json();
+  const raosNow = hs.households.find((h) => h.name === "The Raos");
+  await jsonReq(`/api/admin/household?e=${E}&id=${raosNow.id}`, "PUT", { name: "The Raos", people: ["Asha Rao-Shah", "Vik Rao", "Kid Rao"] });
+  assert.equal((await plan()).tables.find((t) => t.name === "Table 1").slots[0].name, "Asha Rao-Shah");
+  await reply(hh["The Raos"], { "Asha Rao": true, "Vik Rao": false, "Kid Rao": true });   // helper keys by the names at import
+  p = await plan();
+  assert.deepEqual(p.notComing.map((x) => [x.name, x.table]), [["Vik Rao", "Table 1"]]);
+  p = await (await put({ assign: [{ personId: person(hh["The Raos"], "Vik Rao"), table: "" }] })).json();
+  assert.deepEqual(p.notComing, []);
+  await jsonReq(`/api/admin/household?e=${E}&id=${raosNow.id}`, "PUT", { name: "The Raos", people: ["Asha Rao-Shah"] });
+  assert.deepEqual((await plan()).tables.find((t) => t.name === "Table 1").slots.map((s) => s?.name ?? null), ["Asha Rao-Shah", null, null, null]);
+
+  // A table that exists only on a CSV list is adopted, sized to fit who's there; its seats count
+  const up = await req(`/api/admin/upload?e=${E}&f=${fid}`, { method: "POST", headers: { ...AUTH, "content-type": "text/csv" }, body: "Name,Table\nSam Old,Garden\nPat Old,Garden\nQuinn Old,Garden\n" });
+  assert.equal(up.status, 200);
+  p = await plan();
+  const garden = p.tables.find((t) => t.name === "Garden");
+  assert.deepEqual([garden.size, garden.seated], [4, 3]);     // the default size (4) holds three
+  assert.equal(garden.extra.length, 3, "no seat numbers on the list: seated, without a numbered seat");
+
+  assert.equal((await req(`/api/admin/seating?e=${E}&f=999`, { headers: AUTH })).status, 404);
+});

@@ -45,6 +45,7 @@
  *   PUT  /api/admin/household-invite?e=&id=&f= -> {invited}: invite a household to an invite-only function, or not
  *   RSVPs (see rsvps.js): GET/POST /api/rsvp/<token> for the household's own link;
  *   GET/PUT /api/admin/rsvp-settings?e= (reply-by day, meals); GET /api/admin/rsvps.csv?e=
+ *   GET/PUT /api/admin/seating?e=&f=         -> the seating plan: seat the people who said yes (see plan.js)
  *   GET/PUT /api/admin/theme?e=              -> {theme, accent}: the look of guest pages, email and print
  *   GET/PUT /api/admin/email-settings?e=; POST /api/admin/emails/{preview,test,send}?e= (see mailer.js)
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
@@ -77,6 +78,7 @@ import * as Households from "./households.js";
 import * as Rsvps from "./rsvps.js";
 import * as Mailer from "./mailer.js";
 import * as Theme from "./theme.js";
+import * as Plan from "./plan.js";
 import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeAccount, eventsFor } from "./auth.js";
 
 // Only the default export may live in this file: Workers treat named
@@ -784,6 +786,8 @@ export default {
           case "GET /api/admin/rsvp-settings": return json(await Rsvps.getSettings(db, event));
           case "PUT /api/admin/rsvp-settings": return Rsvps.putSettings(request, db, event);
           case "GET /api/admin/rsvps.csv": return Rsvps.exportCsv(db, event);
+          case "GET /api/admin/seating": return Plan.get(db, event, fn);
+          case "PUT /api/admin/seating": return Plan.put(request, db, event, fn);
           case "GET /api/admin/theme": return json(await Theme.getTheme(db, event));
           case "PUT /api/admin/theme": return Theme.putTheme(request, db, event);
           case "GET /api/admin/email-settings": return json(await Mailer.getSettings(db, env, event));
@@ -828,6 +832,7 @@ export default {
             await db.batch([
               db.prepare("DELETE FROM functions WHERE event = ?1 AND id = ?2").bind(event, id),
               db.prepare("DELETE FROM guests WHERE event = ?1 AND function_id = ?2").bind(event, id),
+              db.prepare("DELETE FROM seating_tables WHERE event = ?1 AND function_id = ?2").bind(event, id),
               // and the RSVP answers and invitations for it
               db.prepare("DELETE FROM rsvps WHERE function_id = ?2 AND person_id IN (SELECT id FROM people WHERE event = ?1)").bind(event, id),
               db.prepare("DELETE FROM household_functions WHERE function_id = ?2 AND household_id IN (SELECT id FROM households WHERE event = ?1)").bind(event, id),

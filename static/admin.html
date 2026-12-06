@@ -124,6 +124,24 @@
     /* each household's reply on its card */
     .guest-list .rsvp { margin-top: .35rem; }
     .guest-list .rsvp-line { font-size: .92rem; display: block; }
+    /* Seating plan: table cards with numbered seats */
+    .pl-setup { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: .75rem; align-items: end; }
+    .pl-h { margin: 1.25rem 0 .4rem; }
+    .pl-tables { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+    .pl-table { border: 1px solid var(--line); padding: .75rem; }
+    .pl-table header { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+    .pl-table h3 { margin: 0; font-size: 1.05rem; }
+    .pl-fill { font-size: .9rem; opacity: .85; }
+    .pl-fill.full { font-weight: 600; }
+    .pl-seats { list-style: none; margin: .5rem 0; padding: 0; display: grid; gap: .3rem; }
+    .pl-seat { display: grid; grid-template-columns: 2rem minmax(0,1fr) auto; align-items: center; gap: .5rem; }
+    .pl-seat .n { font-variant-numeric: tabular-nums; opacity: .7; }
+    .pl-seat.empty .who { opacity: .6; }
+    .pl-seat select { min-width: 0; max-width: 100%; }
+    .pl-table .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+    .pl-size { width: 5rem; }
+    .pl-gone { border: 1px solid var(--line); padding: .6rem .75rem; margin-top: .75rem; }
+    .pl-gone button { margin-left: .5rem; }
     /* Look: theme picker. The sample sets the guest-page variables on itself, so it wears the theme. */
     .look-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
     .look-options { display: grid; gap: .5rem; margin-top: .4rem; }
@@ -459,6 +477,30 @@
       <datalist id="gl-tables"></datalist>
     </section>
 
+    <!-- Seating plan: tables with a size, numbered seats, the people who said yes dropped in (admin-plan.js; server: src/lib/server/plan.js) -->
+    <section class="block" aria-labelledby="pl-title">
+      <header><p class="caps">Seating from RSVPs</p><h1 id="pl-title">Seating plan</h1></header>
+      <p class="hint">Say how many seats a table has, add tables, then seat the people who said yes. Seats show on guests' phones as soon as you place them.</p>
+      <div id="pl-fn-wrap" class="pv-fn" hidden>
+        <label class="caps" for="pl-fn">Plan for</label>
+        <select id="pl-fn"></select>
+      </div>
+      <form id="pl-setup" class="pl-setup">
+        <div><label class="caps" for="pl-size">Seats per table</label>
+          <input id="pl-size" type="number" min="1" max="100" inputmode="numeric"></div>
+        <div><label class="caps" for="pl-count">Add tables</label>
+          <input id="pl-count" type="number" min="1" max="50" value="1" inputmode="numeric"></div>
+        <button type="submit" class="ghost">Add</button>
+      </form>
+      <p id="pl-status" class="caps" role="status" style="text-align:center"></p>
+      <div id="pl-gone" class="pl-gone" hidden></div>
+      <h2 class="caps pl-h" id="pl-wait-title">Waiting for a seat</h2>
+      <ul id="pl-wait" class="team-list" aria-labelledby="pl-wait-title"></ul>
+      <p id="pl-waiting" class="hint"></p>
+      <h2 class="caps pl-h" id="pl-tables-title">Tables</h2>
+      <ul id="pl-tables" class="pl-tables" aria-labelledby="pl-tables-title"></ul>
+    </section>
+
     <section class="block" aria-labelledby="pv-title">
       <header><p class="caps">Preview</p><h1 id="pv-title">What guests see</h1></header>
       <p class="hint">Look someone up the way guests do on the seat page, to check that names, tables,
@@ -663,6 +705,7 @@
   <script src="/admin-households.js"></script>
   <script src="/admin-rsvp.js"></script>
   <script src="/admin-email.js"></script>
+  <script src="/admin-plan.js"></script>
   <script type="module" src="/seat-view.js"></script>
   <script src="/admin-preview.js" defer></script><!-- defer: runs after the seat-view module -->
   <script src="/admin-photos.js"></script>
