@@ -142,7 +142,10 @@ input:focus { outline: none; border-color: var(--forest); box-shadow: 0 0 0 3px 
 
 .help { text-align: center; color: var(--forest); font-style: italic; margin-top: 1.25rem; }
 
-.photo-links { margin-top: 2rem; display: grid; gap: .75rem; justify-items: center; }
+/* A stack of link buttons, all the same width: the stack is as wide as the space allows,
+   up to 22rem, and each button fills it. Long labels wrap inside the button. */
+.photo-links { margin: 2rem auto 0; display: grid; gap: .75rem; width: min(100%, 22rem); }
+.photo-links .camera-link { width: 100%; box-sizing: border-box; }
 .camera-link {
   margin: 0 auto; display: flex; align-items: center; justify-content: center; gap: .6rem;
   min-height: 48px; padding: .7rem 1.2rem; width: fit-content;
@@ -158,7 +161,7 @@ input:focus { outline: none; border-color: var(--forest); box-shadow: 0 0 0 3px 
 body[data-mode="photos"] .combo, body[data-mode="photos"] #result { display: none; }
 body[data-mode="photos"] .photo-links { margin-top: .5rem; }
 body[data-mode="photos"] .camera-link,
-.photo-links.even .camera-link { width: min(100%, 22rem); font-size: 1.15rem; min-height: 56px; }
+.photo-links.even .camera-link { font-size: 1.15rem; min-height: 56px; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #result { animation: none; } }
