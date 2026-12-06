@@ -44,7 +44,7 @@ const Schedule = (() => {
         e.target.value = "";
         if (!file) return;
         const j = await call("POST", "upload", await file.text(), null, uploadQuery({ f: f.id }));
-        if (j) { show(true, `${f.name}: loaded ${plural(j.count, "guest")} across ${plural(j.tables, "table")}.`); load(); }
+        if (j) { show(true, `${f.name}: loaded ${plural(j.count, "guest")} across ${plural(j.tables, "table")}.`); load(); Guests.reload(f.id); }
       });
       const del = li.querySelector(".del");
       Gallery.twoTap(del, {

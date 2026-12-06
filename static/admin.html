@@ -94,6 +94,19 @@
     .team-list .role { font-size: .95rem; color: var(--forest-ink); display: block; }
     .team-list li button { flex: none; }
     .team-form { background: var(--card); border: 1px solid var(--line); padding: 1rem; }
+    /* Manage guests: one card per guest; the card turns into a small form while editing */
+    .guest-list { margin-top: .75rem; }
+    .guest-list .actions { display: flex; gap: .5rem; flex: none; }
+    .guest-list form { width: 100%; }
+    /* Table gets most of the row and Seat a short box; inputs read left-aligned like a form, not centred like the search box */
+    .guest-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .5rem .75rem; width: 100%; }
+    .guest-fields .wide { grid-column: 1 / -1; }
+    .guest-fields input { width: 100%; box-sizing: border-box; text-align: left; padding-left: .75rem; padding-right: .75rem; }
+    .guest-list .actions button { padding-left: .9rem; padding-right: .9rem; }
+    .guest-err { color: #8a2c2c; margin: .4rem 0 0; white-space: pre-line; }
+    .gl-add { background: var(--card); border: 1px solid var(--line); padding: .75rem 1rem; margin-top: .5rem; text-align: left; }
+    .gl-add summary { cursor: pointer; font-weight: 600; }
+    .gl-add form { margin-top: .75rem; }
   </style>
 </head>
 <body>
@@ -231,6 +244,27 @@
       </div>
     </div>
 
+    <!-- Manage guests: edit, remove or add one guest at a time (admin-guests.js) -->
+    <section class="block" aria-labelledby="gl-title">
+      <header><p class="caps">Guest list</p><h1 id="gl-title">Manage guests</h1></header>
+      <p class="hint">Fix a name, move someone to another table, or add a late guest without uploading the whole list again.
+        Changes show on guests' phones the next time they search.</p>
+      <div id="gl-fn-wrap" class="pv-fn" hidden>
+        <label class="caps" for="gl-fn">List</label>
+        <select id="gl-fn"></select>
+      </div>
+      <div><label class="caps" for="gl-find">Find a guest</label>
+        <input id="gl-find" type="search" autocomplete="off" spellcheck="false" placeholder="Name, table or party"></div>
+      <p id="gl-status" class="caps" role="status" style="text-align:center"></p>
+      <ul id="gl-list" class="team-list guest-list" aria-label="Guests"></ul>
+      <details id="gl-add" class="gl-add">
+        <summary>Add a guest</summary>
+        <form id="gl-add-form" class="stack"></form>
+      </details>
+      <!-- table names already in use, offered while typing so "Table 3" doesn't become "table3" -->
+      <datalist id="gl-tables"></datalist>
+    </section>
+
     <section class="block" aria-labelledby="pv-title">
       <header><p class="caps">Preview</p><h1 id="pv-title">What guests see</h1></header>
       <p class="hint">Look someone up the way guests do on the seat page, to check that names, tables,
@@ -358,7 +392,8 @@
       $("qr").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
     }
 
-    async function call(method, path, body, cursor, query = {}) {
+    // opts.onError(message): show a failure where the caller wants it (default: the box under the upload form)
+    async function call(method, path, body, cursor, query = {}, opts = {}) {
       if (!ev()) return null;
       busy(true);
       try {
@@ -371,11 +406,12 @@
         const j = await res.json().catch(() => ({}));
         if (res.status === 401) { Signin.expired(); return null; }
         if (!res.ok) {
-          show(false, (j.error ?? `HTTP ${res.status}`) + (j.details ? "\n\n" + j.details.join("\n") : ""));
+          const text = (j.error ?? `HTTP ${res.status}`) + (j.details ? "\n\n" + j.details.join("\n") : "");
+          opts.onError ? opts.onError(text) : show(false, text);
           return null;
         }
         return j;
-      } catch (err) { show(false, String(err)); return null; }
+      } catch (err) { opts.onError ? opts.onError(String(err)) : show(false, String(err)); return null; }
       finally { busy(false); }
     }
 
@@ -392,6 +428,7 @@
       if (!file) return show(false, "Choose a CSV file first.");
       const j = await call("POST", "upload", await file.text(), null, uploadQuery());
       if (j) show(true, `Loaded ${j.count} guests across ${j.tables} tables into the main list.`, j.guest_url);
+      if (j) Guests.reload(0);
     });
 
     $("show").addEventListener("click", async () => {
@@ -424,6 +461,7 @@
   <script src="/gallery.js"></script>
   <script src="/event-time.js"></script>
   <script src="/admin-functions.js"></script>
+  <script src="/admin-guests.js"></script>
   <script type="module" src="/seat-view.js"></script>
   <script src="/admin-preview.js" defer></script><!-- defer: runs after the seat-view module -->
   <script src="/admin-photos.js"></script>

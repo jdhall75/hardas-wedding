@@ -80,6 +80,29 @@ const columnFor = (h) => Object.keys(GUEST_COLUMNS).find((k) => GUEST_COLUMNS[k]
  * @param {{hasHeader?: boolean}} [opts]
  * @returns {{rows: Array<{displayName,searchKey,tableName,seat,party}>, errors: string[]}}
  */
+/** Longest values a guest row may hold (a CSV cell or a field typed in the admin). */
+export const GUEST_LIMITS = { name: 120, table: 80, seat: 20, party: 80 };
+
+/**
+ * Check and tidy one guest, the same way for a CSV line and for the admin's
+ * add/edit form, so both follow one set of rules.
+ * Returns { row } ready for the guests table, or { error } in plain words.
+ */
+export function guestRow({ name, table, seat, party } = {}) {
+  const clean = (v) => String(v ?? "").trim().split(/\s+/).join(" ");   // trim and squash inner spaces
+  name = clean(name); table = clean(table); seat = clean(seat); party = clean(party);
+  if (!name) return { error: "missing name" };
+  if (!table) return { error: `missing table for '${name}'` };
+  for (const [field, value] of Object.entries({ name, table, seat, party })) {
+    if (value.length > GUEST_LIMITS[field]) {
+      return { error: `${field} for '${name.slice(0, 40)}' is too long (${GUEST_LIMITS[field]} characters max)` };
+    }
+  }
+  const searchKey = normalizeName(name);
+  if (!searchKey) return { error: `name '${name}' has no searchable characters` };
+  return { row: { displayName: name, searchKey, tableName: table, seat, party } };
+}
+
 export function parseGuestCsv(text, { hasHeader = true } = {}) {
   const all = parseCsv(String(text).replace(/^\uFEFF/, "")); // strip Excel BOM
   if (!all.length || all[0].every((h) => !h.trim())) {
@@ -127,25 +150,15 @@ export function parseGuestCsv(text, { hasHeader = true } = {}) {
     const table = get("table");
 
     if (!name && !table) return; // blank line
-    if (!name) return errors.push(`line ${lineNo}: missing name`);
-    if (!table) return errors.push(`line ${lineNo}: missing table for '${name}'`);
-
-    const key = normalizeName(name);
-    if (!key) return errors.push(`line ${lineNo}: name '${name}' has no searchable characters`);
-    if (seen.has(key)) {
+    const { row, error } = guestRow({ name, table, seat: get("seat"), party: get("party") });
+    if (error) return errors.push(`line ${lineNo}: ${error}`);
+    if (seen.has(row.searchKey)) {
       return errors.push(
-        `line ${lineNo}: duplicate name '${name}' (first seen on line ${seen.get(key)}); ` +
+        `line ${lineNo}: duplicate name '${name}' (first seen on line ${seen.get(row.searchKey)}); ` +
         "add a middle initial or suffix to tell them apart");
     }
-    seen.set(key, lineNo);
-
-    rows.push({
-      displayName: name.split(/\s+/).join(" "),
-      searchKey: key,
-      tableName: table,
-      seat: get("seat"),
-      party: get("party"),
-    });
+    seen.set(row.searchKey, lineNo);
+    rows.push(row);
   });
 
   if (!rows.length && !errors.length) errors.push("no guest rows found");

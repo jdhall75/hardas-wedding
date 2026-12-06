@@ -33,6 +33,10 @@
  *   POST /api/admin/upload?e=&f=[&headers=0] -> replace one function's guest list from CSV (Guest, Table[, Seat][, Party])
  *                                              (f=0, the main list, is used by seated functions without their own)
  *   GET  /api/admin/stats?e=&f=             -> counts + current guest_url
+ *   GET  /api/admin/guests?e=&f=            -> one function's list, sorted by table then name
+ *   POST /api/admin/guests?e=&f=            -> add one guest {name, table, seat?, party?}
+ *   PUT  /api/admin/guest?e=&id=            -> edit one guest (same body)
+ *   DELETE /api/admin/guest?e=&id=          -> remove one guest
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
  *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
  *   GET  /api/admin/functions?e=            -> schedule (+ guest counts) and the event's time zone
@@ -53,7 +57,7 @@
 
 import {
   MIN_QUERY_LEN, MAX_QUERY_TOKENS, MAX_UPLOAD_BYTES, GUEST_PATH_RE,
-  normalizeName, normalizeEvent, parseGuestCsv, buildSearchSql,
+  normalizeName, normalizeEvent, parseGuestCsv, guestRow, buildSearchSql,
   newGuestToken, safeEqual, guestUrl,
   MAX_PHOTO_BYTES, PHOTO_PAGE_SIZE, isJpeg, photoKey, cleanUploader, isEventPhotoKey, buildManifest,
   MAX_FUNCTIONS, GALLERY_OPEN_DAYS, parseFunctionInput, functionRange, functionWindow, functionTaken, thumbKeyFor,
@@ -330,6 +334,66 @@ async function upload(request, db, event, fn, origin) {
     tables: new Set(rows.map((r) => r.tableName)).size,
     guest_url: guestUrl(origin, event, await getToken(db, event)),
   });
+}
+
+// ---- One guest at a time (admin "Manage guests") ---------------------------------
+
+/** Every guest on one list, for the admin editor. Tables sort naturally: "Table 2" before "Table 10". */
+async function listGuests(db, event, fn) {
+  const { results } = await db
+    .prepare("SELECT id, display_name, table_name, seat, party FROM guests WHERE event = ?1 AND function_id = ?2")
+    .bind(event, fn).all();
+  const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+  return results
+    .map((r) => ({ id: r.id, name: r.display_name, table: r.table_name, seat: r.seat || "", party: r.party || "" }))
+    .sort((a, b) => order.compare(a.table, b.table) || order.compare(a.name, b.name));
+}
+
+/** D1 reports a broken UNIQUE (event, function_id, search_key) as an error message, not a code. */
+const isDuplicate = (err) => /UNIQUE constraint failed/i.test(String(err?.message ?? err));
+
+/**
+ * Add a guest to a list (id = 0) or change one (id > 0). Uses guestRow(), the same
+ * checks as a CSV upload. A name already on that list is refused with 409.
+ */
+async function saveGuest(request, db, event, fn, id) {
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") return json({ error: "send {name, table, seat, party}" }, 400);
+  const { row, error } = guestRow(body);
+  if (error) return json({ error }, 400);
+
+  if (id) {
+    // Editing: the guest keeps its list, so look up which one it's on
+    const old = await db.prepare("SELECT function_id FROM guests WHERE event = ?1 AND id = ?2").bind(event, id).first();
+    if (!old) return json({ error: "guest not found (the list may have been replaced)" }, 404);
+    fn = old.function_id;
+  } else if (fn) {
+    const f = await db.prepare("SELECT id FROM functions WHERE event = ?1 AND id = ?2").bind(event, fn).first();
+    if (!f) return json({ error: "function not found" }, 404);
+  }
+
+  try {
+    if (id) {
+      await db.prepare("UPDATE guests SET display_name = ?3, search_key = ?4, table_name = ?5, seat = ?6, party = ?7 " +
+                       "WHERE event = ?1 AND id = ?2")
+        .bind(event, id, row.displayName, row.searchKey, row.tableName, row.seat, row.party).run();
+    } else {
+      const [, ins] = await db.batch([
+        // the first guest added by hand also creates the event's guest link, as an upload does
+        db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()),
+        db.prepare("INSERT INTO guests (event, function_id, display_name, search_key, table_name, seat, party) " +
+                   "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+          .bind(event, fn, row.displayName, row.searchKey, row.tableName, row.seat, row.party),
+      ]);
+      id = ins.meta.last_row_id;
+    }
+  } catch (err) {
+    if (isDuplicate(err)) {
+      return json({ error: `'${row.displayName}' is already on this list. Add a middle initial or suffix to tell them apart.` }, 409);
+    }
+    throw err;
+  }
+  return json({ ok: true, id, guests: await listGuests(db, event, fn) });
 }
 
 async function stats(db, event, fn, origin) {
@@ -700,6 +764,18 @@ export default {
           }
           case "POST /api/admin/upload": return upload(request, db, event, fn, url.origin);
           case "GET /api/admin/stats": return json(await stats(db, event, fn, url.origin));
+          case "GET /api/admin/guests": return json({ guests: await listGuests(db, event, fn) });
+          case "POST /api/admin/guests": return saveGuest(request, db, event, fn, 0);
+          case "PUT /api/admin/guest":
+          case "DELETE /api/admin/guest": {
+            const id = intParam(url.searchParams.get("id"));
+            if (!id) return json({ error: "missing id" }, 400);
+            if (method === "PUT") return saveGuest(request, db, event, fn, id);
+            const gone = await db.prepare("DELETE FROM guests WHERE event = ?1 AND id = ?2 RETURNING function_id")
+              .bind(event, id).first();
+            if (!gone) return json({ error: "guest not found (the list may have been replaced)" }, 404);
+            return json({ ok: true, guests: await listGuests(db, event, gone.function_id) });
+          }
           case "GET /api/admin/functions": return json({ functions: await adminFunctions(db, event), tz: await getTimeZone(db, event) });
           case "PUT /api/admin/timezone": return setTimeZone(request, db, event);
           case "GET /api/admin/details": return json(await eventDetails(db, event));

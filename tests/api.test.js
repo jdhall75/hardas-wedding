@@ -706,3 +706,61 @@ test("self-serve: email accounts, password sign-in, and creating an event", asyn
   const mate = await (await post("/api/auth/signup", { email: "planner@example.com", password: "planner passphrase" })).json();
   assert.deepEqual(mate.events.map((x) => [x.event, x.role]), [["smith-jones-2027", "admin"]]);
 });
+
+test("admin edits, removes and adds single guests", async () => {
+  const E = "edits";
+  await load("name,table,seat,party\nJane Smith,Table 2,1,Smiths\nJohn Smith,Table 2,2,Smiths\nRavi Kumar,Table 10,,\n", E);
+  const list = async (f = 0) => (await (await req(`/api/admin/guests?e=${E}&f=${f}`, { headers: AUTH })).json()).guests;
+
+  // Needs admin access; sorted by table (naturally: 2 before 10), then name
+  assert.equal((await req(`/api/admin/guests?e=${E}`)).status, 401);
+  const before = await list();
+  assert.deepEqual(before.map((g) => [g.name, g.table]), [["Jane Smith", "Table 2"], ["John Smith", "Table 2"], ["Ravi Kumar", "Table 10"]]);
+  const jane = before[0];
+
+  // Edit: new name and table, and guests find her by the new name
+  let r = await jsonReq(`/api/admin/guest?e=${E}&id=${jane.id}`, "PUT", { name: "  Jane   Smith-Rao ", table: "Table 10", seat: "", party: "Raos" });
+  assert.equal(r.status, 200);
+  const edited = (await r.json()).guests.find((g) => g.id === jane.id);
+  assert.deepEqual([edited.name, edited.table, edited.seat, edited.party], ["Jane Smith-Rao", "Table 10", "", "Raos"]);
+  assert.deepEqual(await names("smith-rao", E), ["Jane Smith-Rao"]);
+  const tok = await tokenFor(E);
+  const g = await (await req(`/api/guest/${jane.id}?e=${E}`, { headers: { "x-guest-token": tok } })).json();
+  assert.deepEqual(g.tablemates, ["Ravi Kumar"]);
+
+  // Same rules as a CSV: name and table required, no second guest with the same name
+  assert.equal((await jsonReq(`/api/admin/guest?e=${E}&id=${jane.id}`, "PUT", { name: "", table: "1" })).status, 400);
+  assert.equal((await jsonReq(`/api/admin/guest?e=${E}&id=${jane.id}`, "PUT", { name: "Jane", table: "" })).status, 400);
+  assert.equal((await jsonReq(`/api/admin/guest?e=${E}&id=${jane.id}`, "PUT", { name: "x".repeat(121), table: "1" })).status, 400);
+  r = await jsonReq(`/api/admin/guest?e=${E}&id=${jane.id}`, "PUT", { name: "john smith", table: "1" });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /already on this list/);
+
+  // Add one guest; a duplicate name is refused
+  r = await jsonReq(`/api/admin/guests?e=${E}`, "POST", { name: "Late Guest", table: "Table 2", seat: "3" });
+  assert.equal(r.status, 200);
+  const added = await r.json();
+  assert.ok(added.guests.some((x) => x.id === added.id && x.name === "Late Guest" && x.seat === "3"));
+  assert.equal((await jsonReq(`/api/admin/guests?e=${E}`, "POST", { name: "Late  guest", table: "5" })).status, 409);
+  assert.deepEqual(await names("late", E), ["Late Guest"]);
+
+  // Remove
+  r = await req(`/api/admin/guest?e=${E}&id=${added.id}`, { method: "DELETE", headers: AUTH });
+  assert.equal(r.status, 200);
+  assert.ok(!(await r.json()).guests.some((x) => x.id === added.id));
+  assert.equal((await req(`/api/admin/guest?e=${E}&id=${added.id}`, { method: "DELETE", headers: AUTH })).status, 404);
+  assert.deepEqual(await names("late", E), []);
+
+  // A guest from another event can't be touched through this one
+  await load("name,table\nOther Person,1\n", "edits-other");
+  const other = (await (await req(`/api/admin/guests?e=edits-other`, { headers: AUTH })).json()).guests[0];
+  assert.equal((await jsonReq(`/api/admin/guest?e=${E}&id=${other.id}`, "PUT", { name: "Hijack", table: "1" })).status, 404);
+  assert.equal((await req(`/api/admin/guest?e=${E}&id=${other.id}`, { method: "DELETE", headers: AUTH })).status, 404);
+
+  // Per-function lists: adding goes to the chosen function; an unknown function is refused
+  const fnr = await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Reception", startsAt: Date.now(), seating: true })).json();
+  assert.equal((await jsonReq(`/api/admin/guests?e=${E}&f=${fnr.id}`, "POST", { name: "Jane Smith-Rao", table: "Lotus" })).status, 200);
+  assert.equal((await jsonReq(`/api/admin/guests?e=${E}&f=999`, "POST", { name: "A B", table: "1" })).status, 404);
+  assert.deepEqual((await list(fnr.id)).map((x) => x.table), ["Lotus"]);
+  assert.equal((await list()).length, 3);                  // the main list didn't change
+});
