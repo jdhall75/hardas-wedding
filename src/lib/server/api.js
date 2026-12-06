@@ -23,7 +23,8 @@
  *
  * Signed-in hosts (session cookie, no event yet):
  *   GET  /api/events/available?e=           -> {event, available, reason?}
- *   POST /api/events                        -> create {title, event, hosts?, tz?}; you become its owner
+ *   POST /api/events                        -> create {title, event, hosts?, tz?, type?, date?, medium?, style?}; you become its owner
+ *   GET/PUT /api/admin/plan?e=              -> the event's type, date and how invitations go out (see event-plan.js)
  *
  *   GET  /api/admin/whoami?e=               -> your role for this event (master | owner | admin)
  *   GET  /api/admin/team?e=                 -> who can manage this event
@@ -82,6 +83,7 @@ import * as Mailer from "./mailer.js";
 import * as Theme from "./theme.js";
 import * as Plan from "./plan.js";
 import * as Seats from "./seats.js";
+import * as EventPlan from "./event-plan.js";
 import * as TimelineConfig from "./timeline-config.js";
 import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeAccount, eventsFor } from "./auth.js";
 
@@ -210,6 +212,8 @@ async function createEvent(request, db) {
   if (hosts === false) return json({ error: "Keep the hosts' names under 60 characters." }, 400);
   const owned = await db.prepare("SELECT COUNT(*) AS n FROM admins WHERE login = ?1 AND role = 'owner'").bind(login).first();
   if (owned.n >= EVENTS_PER_HOST) return json({ error: `You can run up to ${EVENTS_PER_HOST} events.` }, 429);
+  const { plan, error: planError } = await EventPlan.clean(db, body);   // type, date, how invitations go out (optional)
+  if (planError) return json({ error: planError }, 400);
   const free = await eventFree(db, body?.event);
   if (!free.available) return json({ error: free.reason }, free.event ? 409 : 400);
   const now = Date.now();
@@ -217,6 +221,8 @@ async function createEvent(request, db) {
     await db.batch([
       db.prepare("INSERT INTO events (event, guest_token, title, hosts, tz, created_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
         .bind(free.event, newGuestToken(), title, hosts, tz, login),
+      // what the host said about the event, and the reply-by day its timeline suggests
+      ...(plan ? [await EventPlan.saveStatements(db, free.event, plan, tz)] : []),
       db.prepare("INSERT INTO admins (event, login, role, added_at, added_by) VALUES (?1, ?2, 'owner', ?3, ?2)")
         .bind(free.event, login, now),
     ]);
@@ -709,6 +715,8 @@ export default {
             if (method === "PUT") return Seats.save(request, db, event, fn, url.searchParams.has("f"), id);
             return Seats.unseat(db, event, id, fn, url.searchParams.has("f"));
           }
+          case "GET /api/admin/plan": return EventPlan.get(db, event);
+          case "PUT /api/admin/plan": return EventPlan.put(request, db, event);
           case "GET /api/admin/functions": return json({ functions: await adminFunctions(db, event), tz: await getTimeZone(db, event) });
           case "PUT /api/admin/timezone": return setTimeZone(request, db, event);
           case "GET /api/admin/details": return json(await eventDetails(db, event));

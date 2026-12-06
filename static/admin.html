@@ -8,6 +8,7 @@
   <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/share.css">
+  <link rel="stylesheet" href="/plan.css">
   <script src="/vendor/qrcode.js"></script>
   <style>
     h1 { font-family: var(--script); font-size: 3rem; font-weight: normal; }
@@ -280,6 +281,11 @@
           <p id="ev-hosts-hint" class="hint">Who guests send their photos to. You can change it later.</p></div>
         <div class="pv-fn"><label class="caps" for="ev-tz">Time zone of the venue</label>
           <select id="ev-tz"></select></div>
+        <!-- About the event: type, date, invitations (admin-timeline.js); shows the dated timeline as you choose -->
+        <fieldset class="look-fieldset stack"><legend class="caps">Your timeline</legend>
+          <p class="hint">Tell us about the event and we'll show when each step should happen: save-the-dates, invitations, reminders, the reply-by day and thank-yous.</p>
+          <div id="ev-plan" class="stack"></div>
+        </fieldset>
         <button id="ev-go" type="submit">Create event</button>
         <div class="row"><button id="ev-cancel" type="button" class="ghost" hidden>Cancel</button>
           <button id="ev-signout" type="button" class="ghost">Sign out</button></div>
@@ -309,6 +315,18 @@
         <button id="det-save" type="submit">Save details</button>
       </form>
       <p id="det-status" class="caps" role="status" style="text-align:center"></p>
+    </section>
+
+    <!-- Plan: the event's timeline (admin-timeline.js; rules in static/shared/timeline.js) -->
+    <section class="block" aria-labelledby="plan-title">
+      <header><p class="caps">Event</p><h1 id="plan-title">Plan</h1></header>
+      <p class="hint">When each step should happen, worked out from your event's date and how you're inviting people.</p>
+      <p id="plan-next" role="status"></p>
+      <form id="plan-form" class="stack">
+        <div id="plan-mount" class="stack"></div>
+        <button id="plan-save" type="submit" disabled>Save plan</button>
+      </form>
+      <p id="plan-status" class="caps" role="status" style="text-align:center"></p>
     </section>
 
     <!-- Look: the event's theme (admin-theme.js; packs in static/shared/themes.js) -->
@@ -712,6 +730,7 @@
   <script src="/admin-photos.js"></script>
   <script src="/admin-team.js"></script>
   <script src="/admin-signin.js"></script>
+  <script src="/admin-timeline.js"></script>
   <script src="/admin-create.js"></script>
   <script src="/admin-details.js"></script>
   <script src="/admin-theme.js"></script>

@@ -7,6 +7,7 @@
 //
 // The owner's token is kept in memory only. A refresh asks for it again.
 import { timelineFor, cleanTimelineConfig, STEP_LABELS, vendorDays, styleDays } from "/shared/timeline.js";
+import { planRows, planNotes, planHead } from "/shared/timeline-text.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -208,22 +209,16 @@ function syncStylePicker() {
   sel.disabled = $("try-medium").value === "electronic";
 }
 
-const dayFmt = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-const fmt = (iso) => dayFmt.format(new Date(`${iso}T00:00:00Z`));
-
 /** "Try it": the plan a host would get from the settings on this page. */
 function preview() {
   const type = $("try-type").value, date = $("try-date").value, today = $("try-today").value;
   $("try-style").disabled = $("try-medium").value === "electronic";
   if (!type || !date || !today) { $("try-head").textContent = "Pick an event date."; $("try-plan").replaceChildren(); $("try-notes").replaceChildren(); return; }
   const plan = timelineFor(type, date, today, { config: lastGood, medium: $("try-medium").value, style: $("try-style").value });
-  const mode = { full: "Full plan", squeezed: "Squeezed to fit", short: "Short notice", past: "Event has passed" }[plan.mode];
-  $("try-head").textContent = `${mode}. ${plan.leadDays} days to go.` + (plan.style ? ` Style: ${plan.style}${plan.vendor ? `, made by ${plan.vendor} (hosts don't see this)` : ""}.` : "");
-  $("try-plan").replaceChildren(...plan.steps.map((s) => {
-    const when = s.daysBefore == null ? "" : s.daysBefore > 0 ? `${s.daysBefore} days before` : s.daysBefore === 0 ? "event day" : `${-s.daysBefore} days after`;
-    return el("li", {}, el("div", { class: "when" }, fmt(s.date), el("small", { text: when })), el("div", { text: s.label }), ...(s.note ? [el("div", { class: "note", text: s.note })] : []));
-  }));
-  $("try-notes").replaceChildren(...[...plan.notes, ...plan.dropped.map((d) => `Left out: ${d.label.toLowerCase()} (${d.why}).`)].map((n) => el("li", { text: n })));
+  $("try-head").textContent = `${planHead(plan)}` + (plan.style ? ` Style: ${plan.style}${plan.vendor ? `, made by ${plan.vendor} (hosts don't see this)` : ""}.` : "");
+  $("try-plan").replaceChildren(...planRows(plan).map((s) =>
+    el("li", {}, el("div", { class: "when" }, s.dateText, el("small", { text: s.when })), el("div", { text: s.label }), ...(s.note ? [el("div", { class: "note", text: s.note })] : []))));
+  $("try-notes").replaceChildren(...planNotes(plan).map((n) => el("li", { text: n })));
 }
 
 // ---- buttons ----

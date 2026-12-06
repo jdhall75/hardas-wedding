@@ -1,0 +1,8 @@
+/* A dated plan (timeline-text.js): used by the owner's settings and the host's create-event and Plan screens. */
+.plan { list-style: none; margin: .5rem 0 0; padding: 0; }
+.plan li { display: grid; grid-template-columns: 9.5rem 1fr; gap: .25rem .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.plan .when small { display: block; color: var(--muted); }
+.plan .note { grid-column: 2; color: var(--muted); font-size: .92rem; }
+.plan .gone { color: var(--muted); }
+.plan-mode { margin: .75rem 0 0; }
+@media (max-width: 560px) { .plan li { grid-template-columns: 1fr; } .plan .note { grid-column: 1; } }

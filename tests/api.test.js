@@ -1345,3 +1345,44 @@ test("seats point at real tables: a typed-in table exists, with a size that fits
   const rm = await jsonReq(`/api/admin/seating?e=${E}&f=0`, "PUT", { tables: { remove: ["Garden"] } });
   assert.equal(rm.status, 400);
 });
+
+test("onboarding: the host says what kind of event, when, and how invitations go out; the reply-by day is filled in", async () => {
+  const IP = { "cf-connecting-ip": "203.0.113.88" };
+  const post = (path, body, headers = {}) => jsonReq(path, "POST", body, { ...IP, ...headers });
+  const up = await post("/api/auth/signup", { email: "onboard@example.com", password: "an onboarding passphrase" });
+  const H = { cookie: up.headers.getSetCookie().find((c) => c.startsWith("admin_session=")).split(";")[0] };
+  const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+
+  // half-answered or odd answers are refused in plain words
+  assert.equal((await post("/api/events", { title: "A", event: "onboard-a", type: "wedding" }, H)).status, 400);
+  assert.equal((await post("/api/events", { title: "A", event: "onboard-a", type: "moon-landing", date: day(100) }, H)).status, 400);
+  assert.equal((await post("/api/events", { title: "A", event: "onboard-a", type: "wedding", date: "2027-02-31" }, H)).status, 400);
+  assert.equal((await post("/api/events", { title: "A", event: "onboard-a", type: "wedding", date: day(100), medium: "carrier-pigeon" }, H)).status, 400);
+  assert.equal((await post("/api/events", { title: "A", event: "onboard-a", type: "wedding", date: day(100), medium: "physical", style: "nope" }, H)).status, 400);
+
+  // a wedding 200 days out, printed invitations: stored, and the reply-by day is the plan's (25 days before)
+  const made = await post("/api/events", { title: "Onboard Wedding", event: "onboard-w", type: "wedding", date: day(200), medium: "physical", style: "classic" }, H);
+  assert.equal(made.status, 201);
+  const plan = await (await req("/api/admin/plan?e=onboard-w", { headers: H })).json();
+  assert.deepEqual([plan.set, plan.type, plan.date, plan.medium, plan.style], [true, "wedding", day(200), "physical", "classic"]);
+  const rs = await (await req("/api/admin/rsvp-settings?e=onboard-w", { headers: H })).json();
+  assert.equal(rs.deadline, day(200 - 25));
+
+  // changing the plan to short notice keeps the reply-by day the host already has (and never names a printer)
+  const r = await jsonReq("/api/admin/plan?e=onboard-w", "PUT", { type: "shower", date: day(7), medium: "electronic" }, H);
+  assert.equal(r.status, 200);
+  const after = await r.json();
+  assert.deepEqual([after.type, after.medium, after.style], ["shower", "electronic", null]);
+  assert.equal((await (await req("/api/admin/rsvp-settings?e=onboard-w", { headers: H })).json()).deadline, day(200 - 25));
+  assert.ok(!JSON.stringify(after).includes("printer"));
+  assert.equal((await jsonReq("/api/admin/plan?e=onboard-w", "PUT", { type: "shower" }, H)).status, 400);
+  assert.equal((await req("/api/admin/plan?e=onboard-w")).status, 401);
+
+  // an event made without the plan works as before, and says it hasn't been set
+  assert.equal((await post("/api/events", { title: "Plain", event: "onboard-plain" }, H)).status, 201);
+  const none = await (await req("/api/admin/plan?e=onboard-plain", { headers: H })).json();
+  assert.deepEqual([none.set, none.type, none.date, none.medium], [false, null, null, "electronic"]);
+  // a short-notice event has no reply-by day to fill in
+  assert.equal((await post("/api/events", { title: "Soon", event: "onboard-soon", type: "wedding", date: day(5) }, H)).status, 201);
+  assert.equal((await (await req("/api/admin/rsvp-settings?e=onboard-soon", { headers: H })).json()).deadline, null);
+});

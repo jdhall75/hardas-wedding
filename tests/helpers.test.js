@@ -596,3 +596,27 @@ test("timeline: with printed invitations the order still holds for every lead ti
     }
   }
 });
+
+import { planRows, planNotes, planHead, modeText, whenText, formatDay, MEDIUM_CHOICES } from "../static/shared/timeline-text.js";
+import { MEDIA } from "../static/shared/timeline.js";
+
+test("timeline wording: one place words every plan", () => {
+  assert.equal(formatDay("2027-06-12"), "Sat, Jun 12, 2027");
+  assert.deepEqual([whenText(56), whenText(0), whenText(-21), whenText(null)], ["56 days before", "event day", "21 days after", ""]);
+  assert.deepEqual(MEDIUM_CHOICES.map((c) => c.id), MEDIA, "the host's choices are exactly the rules' media");
+
+  const full = timelineFor("wedding", "2027-06-12", "2026-12-06");
+  const rows = planRows(full);
+  assert.equal(rows.length, full.steps.length);
+  assert.deepEqual(rows.map((r) => r.date), [...rows.map((r) => r.date)].sort());
+  assert.equal(planHead(full), `Full plan. ${full.leadDays} days to go.`);
+  assert.match(modeText(full), /plenty of time/);
+
+  const short = timelineFor("wedding", "2026-12-12", "2026-12-06");
+  assert.match(modeText(short), /little notice/);
+  assert.ok(planNotes(short).some((n) => /^Left out: /.test(n)), "what was dropped is said");
+
+  const past = timelineFor("wedding", "2026-01-01", "2026-12-06");
+  assert.equal(planHead(past), "Event has passed.");
+  assert.match(modeText(past), /thank-yous/);
+});

@@ -1,5 +1,7 @@
 // Admin: "Create an event" for a signed-in host (self-serve). Name, web address
-// (suggested from the name, checked as you type) and the venue's time zone.
+// (suggested from the name, checked as you type), the venue's time zone, and what kind of event
+// it is, when, and how invitations go out (the timeline form in admin-timeline.js, which shows the
+// dated plan as you choose).
 // Uses $ from admin.html; Signin (admin-signin.js); EventTime (event-time.js).
 "use strict";
 
@@ -10,6 +12,7 @@ const Create = (() => {
   const NOTE = note.textContent;
   let slugEdited = false, hostsEdited = false, timer, seq = 0;
   const hostsIn = $("ev-hosts");
+  const plan = TimelineForm.mount($("ev-plan"), { prefix: "evp", required: true });   // type, date, invitations: shared with the Plan section
   /** "Maya & Theo's Wedding" -> "Maya & Theo"; otherwise nothing to suggest */
   const hostsFrom = (t) => (/^(.+?)['’]s\s+\S/.exec(t.trim())?.[1] ?? "");
 
@@ -48,9 +51,10 @@ const Create = (() => {
     $("ev-go").disabled = true;
     say("Creating…");
     try {
+      const about = (await plan).value();
       const r = await fetch("/api/events", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: title.value, event: slug.value, hosts: hostsIn.value, tz: $("ev-tz").value }),
+        body: JSON.stringify({ title: title.value, event: slug.value, hosts: hostsIn.value, tz: $("ev-tz").value, ...about }),
       });
       const j = await r.json().catch(() => ({}));
       if (r.status === 401) return Signin.leave("Your sign-in has ended. Sign in again to carry on.");
@@ -67,6 +71,7 @@ const Create = (() => {
     note.textContent = NOTE; note.classList.remove("err");
     slug.setCustomValidity("");
     EventTime.fillZoneSelect($("ev-tz"), null);
+    plan.then((p) => p.set({}));
     $("create-who").textContent = first
       ? `Signed in as ${login}. Start with your event's name; you can change everything else later.`
       : `Signed in as ${login}.`;
