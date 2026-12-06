@@ -1318,3 +1318,30 @@ test("one guest list: seating only sets seats on the people already there", asyn
   assert.deepEqual(await seated(0), []);
   assert.deepEqual((await people()).map((p) => p.name), ["Sam Lee"]);
 });
+
+test("seats point at real tables: a typed-in table exists, with a size that fits, and can't be removed while occupied", async () => {
+  const E = "tableids";
+  await load("Guest,Table,Seat\nAsha Rao,Lotus,2\nVik Rao,Lotus,12\nSam Lee,Rose,\n", E);
+  const plan = async () => (await (await req(`/api/admin/seating?e=${E}&f=0`, { headers: AUTH })).json()).tables;
+  let t = await plan();
+  const lotus = t.find((x) => x.name === "Lotus");
+  assert.ok(lotus.size >= 12 && lotus.seated === 2, "the table grew to hold seat 12");
+  assert.equal(t.find((x) => x.name === "Rose").seated, 1);
+
+  // Typing a table in Manage guests makes it (and the plan shows it) with the default size
+  const r = await jsonReq(`/api/admin/guests?e=${E}`, "POST", { name: "Kim Lee", table: "Garden", seat: "1" });
+  assert.equal(r.status, 200);
+  t = await plan();
+  const garden = t.find((x) => x.name === "Garden");
+  assert.ok(garden && garden.size >= 1 && garden.seated === 1);
+
+  // Same table typed differently is the same table
+  await jsonReq(`/api/admin/guests?e=${E}`, "POST", { name: "Joe Lee", table: "  garden ", seat: "2" });
+  t = await plan();
+  assert.equal(t.filter((x) => x.name.toLowerCase() === "garden").length, 1);
+  assert.equal(t.find((x) => x.name === "Garden").seated, 2);
+
+  // An occupied table can't be removed (the plan refuses, and the database would too)
+  const rm = await jsonReq(`/api/admin/seating?e=${E}&f=0`, "PUT", { tables: { remove: ["Garden"] } });
+  assert.equal(rm.status, 400);
+});

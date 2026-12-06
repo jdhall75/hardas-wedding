@@ -190,7 +190,8 @@ export function buildSearchSql(tokens, { allLists = false, limit = MAX_SUGGESTIO
     params.push(`${tok}%`, `% ${tok}%`);
   }
   const sql =
-    "SELECT p.id, p.name AS display_name, s.table_name FROM seats s JOIN people p ON p.id = s.person_id " +
+    "SELECT p.id, p.name AS display_name, t.name AS table_name FROM seats s JOIN people p ON p.id = s.person_id " +
+    "JOIN seating_tables t ON t.id = s.table_id " +
     `WHERE s.event = ?1 AND ${allLists ? "?2 = ?2" : "s.function_id = ?2"} AND ${clauses.join(" AND ")} ` +
     "ORDER BY (p.search_key LIKE ?3) DESC, p.name " + // names *starting* with first word rank first
     `LIMIT ${limit}`;
