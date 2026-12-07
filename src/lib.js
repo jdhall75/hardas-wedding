@@ -157,7 +157,7 @@ export function parseGuestCsv(text, { hasHeader = true } = {}) {
  * "jo sm" matches "John Smith". ?1 is the event.
  */
 export function buildSearchSql(tokens, { allLists = false, limit = MAX_SUGGESTIONS } = {}) {
-  // ?1 = event, ?2 = function id (ignored with allLists), ?3.. = name tokens
+  // ?1 = event, ?2 = guest list id (ignored with allLists), ?3.. = name tokens
   const clauses = [], params = [];
   for (const tok of tokens) {
     const a = params.length + 3;
@@ -166,7 +166,7 @@ export function buildSearchSql(tokens, { allLists = false, limit = MAX_SUGGESTIO
   }
   const sql =
     "SELECT id, display_name, table_name FROM guests " +
-    `WHERE event = ?1 AND ${allLists ? "?2 = ?2" : "function_id = ?2"} AND ${clauses.join(" AND ")} ` +
+    `WHERE event = ?1 AND ${allLists ? "?2 = ?2" : "list_id = ?2"} AND ${clauses.join(" AND ")} ` +
     "ORDER BY (search_key LIKE ?3) DESC, display_name " + // names *starting* with first word rank first
     `LIMIT ${limit}`;
   return { sql, params };
@@ -269,8 +269,16 @@ export function parseFunctionInput(body) {
     if (!Number.isFinite(endsAt) || endsAt <= t) errors.push("the end must be after the start");
     else if (endsAt - t > 48 * 3600e3) errors.push("a function can run at most 48 hours");
   }
-  return { errors, value: { name, startsAt: t, endsAt, seating: body?.seating ? 1 : 0 } };
+  // listId: which uploaded guest list a seated function uses (null/0 = the event's main list)
+  const listId = Number.isInteger(body?.listId) && body.listId > 0 ? body.listId : null;
+  return { errors, value: { name, startsAt: t, endsAt, seating: body?.seating ? 1 : 0, listId } };
 }
+
+/** A guest list's name as shown: control characters out, spaces tidied, at most 60 characters. */
+export const cleanListName = (s) => String(s ?? "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+
+/** The key that makes list names unique within an event: "Rohan's  Family" and "rohan's family" are the same list. */
+export const listKey = (name) => cleanListName(name).toLowerCase();
 
 /** How long a function's photo window lasts when no end time is set. */
 export const DEFAULT_FUNCTION_HOURS = 6;

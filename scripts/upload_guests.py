@@ -1,7 +1,7 @@
 """Upload a guest CSV to the seating finder.
 
     ADMIN_TOKEN=... uv run scripts/upload_guests.py guests.csv \
-        --event smith-jones-2027 --url https://seats.example.com
+        --event smith-jones-2027 --name "Main list" --url https://seats.example.com
 """
 
 # /// script
@@ -24,6 +24,7 @@ app = typer.Typer(add_completion=False)
 def upload(
     csv_path: Path = typer.Argument(..., exists=True, readable=True),
     event: str = typer.Option(..., help="Event slug, must match the QR URL"),
+    name: str = typer.Option(..., help="Name for this guest list; unique within the event"),
     url: str = typer.Option("http://localhost:8787", help="Worker base URL"),
 ) -> None:
     """POST the CSV to /api/admin/upload and print the result or validation errors."""
@@ -34,7 +35,7 @@ def upload(
 
     res = httpx.post(
         f"{url.rstrip('/')}/api/admin/upload",
-        params={"e": event},
+        params={"e": event, "name": name},
         content=csv_path.read_text("utf-8-sig").encode("utf-8"),
         headers={"authorization": f"Bearer {token}", "content-type": "text/csv"},
         timeout=30,
@@ -47,7 +48,7 @@ def upload(
 
     if res.is_success:
         typer.secho(
-            f"Loaded {body['count']} guests across {body['tables']} tables for '{body['event']}'",
+            f"Loaded {body['count']} guests across {body['tables']} tables into '{body['name']}' for '{body['event']}'",
             fg="green",
         )
         typer.echo(f"Guest link (put this in the QR): {body['guest_url']}")

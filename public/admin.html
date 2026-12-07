@@ -44,7 +44,7 @@
     .check { display: flex; align-items: center; gap: .65rem; min-height: 44px; font-size: 1.05rem; cursor: pointer; }
     .check input[type=checkbox] { width: 24px; height: 24px; margin: 0; flex: none; accent-color: var(--forest); }
     .hint { font-size: 1rem; color: var(--forest-ink); margin: .5rem 0 1rem; text-align: left; }
-    #fn-list { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: .75rem; }
+    #fn-list, .fn-list { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: .75rem; }
     .fn { background: var(--card); border: 1px solid var(--line); padding: 1rem; text-align: left; }
     .fn h2 { margin: 0; font-family: var(--serif); font-size: 1.3rem; }
     .fn p { margin: .25rem 0 0; font-size: 1rem; color: var(--forest-ink); }
@@ -146,21 +146,35 @@
     </div>
     <header><p class="caps">Admin</p><h1>Guest list</h1></header>
     <form id="f">
-      <div><label class="caps" for="file">Main seating list (CSV)</label>
-        <p class="hint" id="file-hint">Columns: <b>Guest</b> and <b>Table</b>, plus <b>Seat</b> and <b>Party</b> if you use them.
-          Used by any function with seating that has no list of its own.</p>
-        <input id="file" type="file" accept=".csv,text/csv" aria-describedby="file-hint"></div>
+      <div><label class="caps" for="list-name">List name</label>
+        <input id="list-name" required maxlength="60" autocomplete="off" aria-describedby="list-name-hint" placeholder="Rohan's family">
+        <p class="hint" id="list-name-hint">Each list needs its own name. A seated function picks which list it uses.</p></div>
+      <div><label class="caps" for="file">Guest list (CSV)</label>
+        <p class="hint" id="file-hint">Columns: <b>Guest</b> and <b>Table</b>, plus <b>Seat</b> and <b>Party</b> if you use them.</p>
+        <input id="file" type="file" accept=".csv,text/csv" required aria-describedby="file-hint"></div>
       <label class="check"><input id="has-header" type="checkbox" checked aria-describedby="header-hint">
         My file has a header row</label>
       <p class="hint" id="header-hint">Ticked: columns are found by their names, in any order. Unticked: the columns
         must be Guest, Table, Seat, Party, in that order (leave Seat or Party empty if you don't use them).
-        Applies to every seating list you upload here.</p>
-      <button id="go" type="submit">Upload &amp; replace list</button>
+        Applies to every guest list you upload here.</p>
+      <button id="go" type="submit">Upload list</button>
       <div class="row">
         <button id="show" type="button" class="ghost">Show QR link</button>
         <button id="rotate" type="button" class="ghost">New guest token</button>
       </div>
     </form>
+
+    <!-- The uploaded lists (admin-lists.js): name, created date, who uses it, delete -->
+    <section class="block" aria-labelledby="lists-title">
+      <header><p class="caps">Uploaded</p><h1 id="lists-title">Guest lists</h1></header>
+      <p id="lists-status" class="caps" role="status" style="text-align:center"></p>
+      <ul id="list-list" class="fn-list" aria-label="Guest lists"></ul>
+      <div id="main-wrap" class="pv-fn" hidden>
+        <label class="caps" for="main-list">Main list</label>
+        <select id="main-list" aria-describedby="main-hint"></select>
+        <p id="main-hint" class="hint">Guests search this list when the event has no schedule, and so does any function with seating that has no list chosen.</p>
+      </div>
+    </section>
 
     <div id="out" hidden>
       <pre id="msg"></pre>
@@ -217,8 +231,11 @@
           <div><label class="caps" for="fn-end">Ends (optional)</label>
             <input id="fn-end" type="datetime-local" aria-describedby="fn-end-hint">
             <p id="fn-end-hint" class="hint">Leave blank for 6 hours. Photos taken between functions go to Unsorted, where you can move them into an album.</p></div>
-          <div class="switch-row"><input id="fn-seating" type="checkbox" role="switch">
+          <div class="switch-row"><input id="fn-seating" type="checkbox" role="switch" aria-controls="fn-list-wrap">
             <label for="fn-seating">Guests have assigned seats</label></div>
+          <div id="fn-list-wrap" hidden><label class="caps" for="fn-guest-list">Guest list</label>
+            <select id="fn-guest-list" aria-describedby="fn-guest-list-hint"></select>
+            <p id="fn-guest-list-hint" class="hint">Upload lists in Guest lists above. The list you choose is the one guests search for this function.</p></div>
           <div class="row">
             <button id="fn-cancel" type="button" class="ghost" hidden>Cancel</button>
             <button id="fn-save" type="submit">Add function</button>
@@ -330,18 +347,28 @@
       try { localStorage.setItem("admin.csvHeaders", $("has-header").checked ? "1" : "0"); } catch {}
     });
 
+    // Upload one named list. The name is required and unique; the server answers 409 if it is taken.
+    $("file").addEventListener("change", () => {
+      const f = $("file").files[0];
+      if (f && !$("list-name").value.trim()) $("list-name").value = f.name.replace(/\.[^.]*$/, "").replace(/[_-]+/g, " ").trim();
+    });
     $("f").addEventListener("submit", async (e) => {
       e.preventDefault();
       const file = $("file").files[0];
       if (!file) return show(false, "Choose a CSV file first.");
-      const j = await call("POST", "upload", await file.text(), null, uploadQuery());
-      if (j) show(true, `Loaded ${j.count} guests across ${j.tables} tables into the main list.`, j.guest_url);
+      const j = await call("POST", "upload", await file.text(), null, uploadQuery({ name: $("list-name").value.trim() }));
+      if (!j) return;
+      show(true, `Loaded ${j.count} guests across ${j.tables} tables into "${j.name}".`, j.guest_url);
+      $("f").reset();
+      try { $("has-header").checked = localStorage.getItem("admin.csvHeaders") !== "0"; } catch {}
+      Lists.set(j.lists);
+      Schedule.load();
     });
 
     $("show").addEventListener("click", async () => {
       const j = await call("GET", "stats");
       if (j) Schedule.load();
-      if (j) show(true, `Main list: ${j.count} guests across ${j.tables} tables.` +
+      if (j) show(true, (j.count ? `Main list: ${j.count} guests across ${j.tables} tables.` : "No main list yet.") +
                         (j.guest_url ? "" : "\nNo guest link yet. Upload a list first."), j.guest_url);
     });
 
@@ -368,6 +395,7 @@
   <script src="/gallery.js"></script>
   <script src="/event-time.js"></script>
   <script src="/admin-functions.js"></script>
+  <script src="/admin-lists.js"></script>
   <script src="/seat-view.js"></script>
   <script src="/admin-preview.js"></script>
   <script src="/admin-photos.js"></script>

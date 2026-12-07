@@ -9,7 +9,7 @@ QR → https://seats.example.com/?e=<event>
        ├─ /index.html, /app.js, /styles.css   (assets binding, served at the edge)
        ├─ GET  /api/search?e=&q=               autocomplete (≥2 chars, ≤8 hits)
        ├─ GET  /api/guest/<id>?e=              full seating record
-       └─ POST /api/admin/upload?e=            CSV replace (Bearer ADMIN_TOKEN)
+       └─ POST /api/admin/upload?e=&name=      add a named guest list from CSV (Bearer ADMIN_TOKEN)
                     │
                     └─ D1: guests(event, display_name, search_key, table_name, seat, party)
 ```
@@ -171,8 +171,19 @@ run the script on the new image, then update the size and positions in `TOAST_AR
 
 In the admin page, **Load schedule** and add each function (Mehndi, Sangeet, Wedding…)
 with a name, a start date and time (in the admin device's time zone) and a **seating**
-switch. Seated functions get an **Upload seating CSV** button; one without its own list
-uses the **main seating list** (the CSV at the top of the page).
+switch. Tick **Guests have assigned seats** and choose which uploaded **guest list** the
+function uses from the dropdown. One with no list chosen uses the **main list**.
+
+### Guest lists
+
+There is one upload form, at the top of the admin page: give the list a **name**, choose
+the CSV and upload. Names are unique within an event (upper and lower case don't count; a
+repeat is refused). Under the form every uploaded list is shown with its **created date**, its
+guest and table counts, the functions that use it, and a **Delete** button (tap twice). To
+replace a list, delete it and upload the corrected file under the same name. The first list
+an event gets becomes its **main list**: the one guests search when there is no schedule,
+and the fallback for a seated function with no list chosen. Deleting a list sends the
+functions that used it back to the main list (if it was the main list, the oldest remaining list takes over).
 
 The guest home page follows the schedule. The *current* function is the last one to have
 started (or the first, before anything starts). If it has seating, guests see seat search

@@ -54,8 +54,14 @@ after(() => { dev?.kill(); twilioFake.close(); rmSync(persist, { recursive: true
 
 // ---- helpers ----------------------------------------------------------------
 const req = (path, init = {}) => fetch(BASE + path, init);
-const load = (csv, event = "test") =>
-  req(`/api/admin/upload?e=${event}`, { method: "POST", body: csv, headers: AUTH });
+// Upload a named guest list. Names are unique, so (like re-uploading used to) this first deletes a list of the same name.
+const load = async (csv, event = "test", name = "Main list") => {
+  const { lists } = await (await req(`/api/admin/lists?e=${event}`, { headers: AUTH })).json();
+  for (const l of lists.filter((x) => x.name.toLowerCase() === name.toLowerCase())) {
+    await req(`/api/admin/list?e=${event}&id=${l.id}`, { method: "DELETE", headers: AUTH });
+  }
+  return req(`/api/admin/upload?e=${event}&name=${encodeURIComponent(name)}`, { method: "POST", body: csv, headers: AUTH });
+};
 async function tokenFor(event = "test") {
   const j = await (await req(`/api/admin/stats?e=${event}`, { headers: AUTH })).json();
   return j.guest_url ? new URL(j.guest_url).searchParams.get("token") : null;
@@ -77,8 +83,8 @@ test("static assets served without the Worker", async () => {
 });
 
 test("admin requires auth", async () => {
-  assert.equal((await req("/api/admin/upload?e=test", { method: "POST", body: SAMPLE })).status, 401);
-  assert.equal((await req("/api/admin/upload?e=test", { method: "POST", body: SAMPLE,
+  assert.equal((await req("/api/admin/upload?e=test&name=x", { method: "POST", body: SAMPLE })).status, 401);
+  assert.equal((await req("/api/admin/upload?e=test&name=x", { method: "POST", body: SAMPLE,
     headers: { authorization: "Bearer nope" } })).status, 401);
 });
 
@@ -116,7 +122,7 @@ test("re-upload replaces atomically; bad file leaves list intact", async () => {
   await load(SAMPLE);
   assert.equal((await (await load("name,table\nOnly Guest,9\n")).json()).count, 1);
   assert.deepEqual(await names("jane"), []);
-  const bad = await load("name,table\nX Y,\n");
+  const bad = await req("/api/admin/upload?e=test&name=Broken", { method: "POST", body: "name,table\nX Y,\n", headers: AUTH });
   assert.equal(bad.status, 400);
   assert.ok((await bad.json()).details.length);
   assert.deepEqual(await names("only"), ["Only Guest"]);
@@ -262,10 +268,13 @@ test("admin manages functions; each seated function has its own seating chart", 
 
   // Same guest, different table per function; the original single list (f=0) is untouched
   await load(SAMPLE, E);
-  const up = await req(`/api/admin/upload?e=${E}&f=${b.id}`, { method: "POST", headers: AUTH,
-    body: "name,table\nJane Smith,Lotus\nRavi Kumar,Lotus\n" });
+  const up = await load("name,table\nJane Smith,Lotus\nRavi Kumar,Lotus\n", E, "Reception list");
   assert.equal(up.status, 200);
-  assert.equal((await req(`/api/admin/upload?e=${E}&f=999`, { method: "POST", headers: AUTH, body: "name,table\nA B,1\n" })).status, 404);
+  const chosen = (await up.json()).lists.find((l) => l.name === "Reception list").id;
+  // the function picks its list; a list that isn't this event's is refused
+  const pick = (body) => jsonReq(`/api/admin/function?e=${E}&id=${b.id}`, "PUT", { name: "Reception", startsAt: t0 + 2 * HOUR, seating: true, ...body });
+  assert.equal((await pick({ listId: 999999 })).status, 404);
+  assert.equal((await pick({ listId: chosen })).status, 200);
 
   const tok = await tokenFor(E);
   const find = async (f) => (await (await req(`/api/search?e=${E}&q=jane&f=${f}`, { headers: { "x-guest-token": tok } })).json()).results;
@@ -282,21 +291,24 @@ test("admin manages functions; each seated function has its own seating chart", 
   assert.equal(ev.galleryOpen, true);
   assert.equal((await req(`/api/event?e=${E}`)).status, 403);
 
-  // edit and delete (deleting drops its seating chart too)
+  // edit and delete (the function's guest list stays, and the main list serves it again)
   const ed = await (await jsonReq(`/api/admin/function?e=${E}&id=${a.id}`, "PUT", { name: "Mehndi & Haldi", startsAt: t0, seating: false })).json();
   assert.equal(ed.functions[0].name, "Mehndi & Haldi");
   assert.equal(ed.functions[1].guests, 2);
+  assert.equal(ed.functions[1].listName, "Reception list");
   assert.equal((await jsonReq(`/api/admin/function?e=other&id=${a.id}`, "PUT", { name: "x", startsAt: t0 })).status, 404);
   const del = await (await req(`/api/admin/function?e=${E}&id=${b.id}`, { method: "DELETE", headers: AUTH })).json();
   assert.deepEqual(del.functions.map((f) => f.id), [a.id]);
-  assert.equal((await find(b.id))[0].table, "Table 1");     // deleted function's chart is gone
+  assert.equal((await find(b.id))[0].table, "Table 1");     // the deleted function now falls back to the main list
+  const left = (await (await req(`/api/admin/lists?e=${E}`, { headers: AUTH })).json()).lists;
+  assert.deepEqual(left.map((l) => l.name).sort(), ["Main list", "Reception list"]);
 });
 
 test("name lookup for photo credits spans every seating list, each name once", async () => {
   const E = "credits";
   await load("name,table\nJane Smith,1\nPriya Patel,2\n", E);
   const f = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Reception", startsAt: Date.now(), seating: true })).json()).id;
-  await req(`/api/admin/upload?e=${E}&f=${f}`, { method: "POST", headers: AUTH, body: "name,table\nJane Smith,Lotus\nPriyanka Shah,Rose\n" });
+  await load("name,table\nJane Smith,Lotus\nPriyanka Shah,Rose\n", E, "Reception");
   const tok = await tokenFor(E);
   const look = async (q) => (await (await req(`/api/names?e=${E}&q=${q}`, { headers: { "x-guest-token": tok } })).json()).names;
   assert.deepEqual(await look("pri"), ["Priya Patel", "Priyanka Shah"]);
@@ -594,7 +606,7 @@ test("sign-in: codes are rate limited per number", async () => {
 
 test("upload without a header row (?headers=0); party comes back with the guest", async () => {
   const E = "no-header";
-  const r = await req(`/api/admin/upload?e=${E}&headers=0`, { method: "POST", body: "Asha Patel,Table 3,,Patel family\nBo Lee,Table 7,2\n",
+  const r = await req(`/api/admin/upload?e=${E}&name=Main&headers=0`, { method: "POST", body: "Asha Patel,Table 3,,Patel family\nBo Lee,Table 7,2\n",
     headers: { authorization: `Bearer ${ADMIN}`, "content-type": "text/csv" } });
   assert.equal(r.status, 200);
   const up = await r.json();
@@ -604,7 +616,7 @@ test("upload without a header row (?headers=0); party comes back with the guest"
   const g = await (await req(`/api/guest/${s.results[0].id}?e=${E}`, { headers: { "x-guest-token": token } })).json();
   assert.deepEqual([g.name, g.table, g.seat, g.party], ["Asha Patel", "Table 3", null, "Patel family"]);
   // The same file with the header option on is refused with a hint
-  const bad = await req(`/api/admin/upload?e=${E}`, { method: "POST", body: "Asha Patel,Table 3\n",
+  const bad = await req(`/api/admin/upload?e=${E}&name=Other`, { method: "POST", body: "Asha Patel,Table 3\n",
     headers: { authorization: `Bearer ${ADMIN}`, "content-type": "text/csv" } });
   assert.equal(bad.status, 400);
   assert.match((await bad.json()).details[0], /untick/);
@@ -623,4 +635,54 @@ test("manifest carries event + token in start_url", async () => {
   assert.equal(m.display, "fullscreen");
   const bad = await (await req("/api/manifest?e=test&token=<script>")).json();
   assert.equal(bad.start_url, "/camera?e=test");
+});
+
+test("guest lists: unique names, created date, delete, main list, per-function choice", async () => {
+  const E = "lists";
+  const up = (name, csv = "name,table\nAsha Patel,1\n") =>
+    req(`/api/admin/upload?e=${E}&name=${encodeURIComponent(name)}`, { method: "POST", headers: AUTH, body: csv });
+  const lists = async () => (await (await req(`/api/admin/lists?e=${E}`, { headers: AUTH })).json()).lists;
+  const find = async (q, f = 0) => (await (await req(`/api/search?e=${E}&q=${q}&f=${f}`, { headers: { "x-guest-token": await tokenFor(E) } })).json()).results;
+
+  assert.equal((await up("")).status, 400);                       // a name is required
+  assert.equal((await req(`/api/admin/upload?e=${E}`, { method: "POST", headers: AUTH, body: "name,table\nA B,1\n" })).status, 400);
+  const before = Date.now();
+  const first = await up("Rohan's family", "name,table\nAsha Patel,1\nVik Rao,2\n");
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).name, "Rohan's family");
+  const [a] = await lists();
+  assert.equal(a.name, "Rohan's family");
+  assert.ok(a.createdAt >= before && a.createdAt <= Date.now());
+  assert.deepEqual([a.guests, a.tables, a.isMain], [2, 2, true]);   // the first list becomes the main list
+
+  // names are unique whatever the case or spacing; a refused upload leaves nothing behind
+  assert.equal((await up("  rohan's   FAMILY ")).status, 409);
+  assert.equal((await lists()).length, 1);
+
+  // a second list, chosen by a seated function
+  assert.equal((await up("Deanna's family", "name,table\nAsha Patel,Lotus\nMira Das,Lotus\n")).status, 200);
+  const [b] = await lists();                                        // newest first
+  assert.equal(b.name, "Deanna's family");
+  assert.equal(b.isMain, false);
+  const fid = (await (await jsonReq(`/api/admin/functions?e=${E}`, "POST", { name: "Sangeet", startsAt: Date.now(), seating: true, listId: b.id })).json()).id;
+  assert.equal((await find("asha", fid))[0].table, "Lotus");
+  assert.equal((await find("asha", 0))[0].table, "1");              // no schedule choice: the main list
+  assert.equal((await find("mira", 0)).length, 0);
+
+  // changing the main list
+  assert.equal((await jsonReq(`/api/admin/main-list?e=${E}`, "PUT", { id: 123456 })).status, 404);
+  assert.equal((await jsonReq(`/api/admin/main-list?e=${E}`, "PUT", { id: b.id })).status, 200);
+  assert.equal((await find("asha", 0))[0].table, "Lotus");
+
+  // another event can use the same name
+  assert.equal((await req(`/api/admin/upload?e=other-lists&name=Rohan's%20family`, { method: "POST", headers: AUTH, body: "name,table\nZed Q,1\n" })).status, 200);
+
+  // deleting: the list, its guests and the choice go; the function falls back to the main list
+  assert.equal((await req(`/api/admin/list?e=${E}&id=${b.id}`, { method: "DELETE", headers: { authorization: `Bearer nope` } })).status, 401);
+  assert.equal((await req(`/api/admin/list?e=other-lists&id=${b.id}`, { method: "DELETE", headers: AUTH })).status, 404);
+  const del = await (await req(`/api/admin/list?e=${E}&id=${b.id}`, { method: "DELETE", headers: AUTH })).json();
+  assert.deepEqual(del.lists.map((l) => l.name), ["Rohan's family"]);
+  assert.equal(del.functions[0].listId, null);
+  assert.deepEqual(await find("mira", fid), []);
+  assert.equal((await find("asha", fid))[0].table, "1");            // the main list was deleted, so the remaining list took over
 });

@@ -5,7 +5,7 @@
  * X-Guest-Token header or ?token= query param:
  *
  *   GET  /api/event?e=                      -> the schedule of functions + whether the gallery is open
- *   GET  /api/search?e=&q=&f=<function>     -> autocomplete suggestions (f: function id; 0 = the single list)
+ *   GET  /api/search?e=&q=&f=<function>     -> autocomplete suggestions from the list that function uses (f=0: the main list)
  *   GET  /api/guest/<id>?e=                 -> one guest's seating + tablemates
  *   GET  /api/names?e=&q=                   -> matching names from every list (photo credit autocomplete)
  *   POST /api/photos?e=                     -> upload a photo: raw JPEG body, or multipart {photo, thumb}
@@ -26,16 +26,19 @@
  *   POST /api/admin/team?e=                 -> owners: add {login: mobile number, role: owner|admin}
  *   DELETE /api/admin/team?e=&login=        -> owners: remove (an event keeps at least one owner)
  *
- *   POST /api/admin/upload?e=&f=[&headers=0] -> replace one function's guest list from CSV (Guest, Table[, Seat][, Party])
- *                                              (f=0, the main list, is used by seated functions without their own)
- *   GET  /api/admin/stats?e=&f=             -> counts + current guest_url
+ *   POST /api/admin/upload?e=&name=[&headers=0] -> add a named guest list from CSV (Guest, Table[, Seat][, Party])
+ *                                              (409 if the event already has a list with that name)
+ *   GET  /api/admin/lists?e=                -> the uploaded lists: name, created date, counts, who uses each
+ *   DELETE /api/admin/list?e=&id=           -> delete a list and its guests
+ *   PUT  /api/admin/main-list?e=            -> {id}: the list used when there is no schedule, or a seated function has none chosen
+ *   GET  /api/admin/stats?e=&f=             -> counts of the list function f uses (0 = the main list) + current guest_url
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
  *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
  *   GET  /api/admin/functions?e=            -> schedule (+ guest counts) and the event's time zone
  *   PUT  /api/admin/timezone?e=             -> {tz: IANA name, or null for "each device's own"}
- *   POST /api/admin/functions?e=            -> add {name, startsAt, endsAt?, seating}
+ *   POST /api/admin/functions?e=            -> add {name, startsAt, endsAt?, seating, listId?}
  *   PUT  /api/admin/function?e=&id=         -> edit
- *   DELETE /api/admin/function?e=&id=       -> remove (and its seating list)
+ *   DELETE /api/admin/function?e=&id=       -> remove (its guest list stays: other functions may use it)
  *   GET  /api/admin/photos?e=&f=&cursor=    -> newest-first page of photos (incl. hidden/private); f=none: Unsorted
  *   GET or DELETE /api/admin/photo?e=&key=  -> one photo (download / remove); GET &size=t for the preview
  *   POST /api/admin/photos/delete?e=        -> {keys:[...]} bulk delete
@@ -52,7 +55,7 @@ import {
   newGuestToken, safeEqual, guestUrl,
   MAX_PHOTO_BYTES, PHOTO_PAGE_SIZE, isJpeg, photoKey, cleanUploader, isEventPhotoKey, buildManifest,
   MAX_FUNCTIONS, GALLERY_OPEN_DAYS, parseFunctionInput, functionRange, functionWindow, functionTaken, thumbKeyFor,
-  cleanTimeZone,
+  cleanTimeZone, cleanListName, listKey,
 } from "./lib.js";
 import { handleAuth, sessionLogin, sameOrigin, roleFor, normalizeLogin } from "./auth.js";
 
@@ -123,9 +126,9 @@ function checkAdmin(request, env) {
 
 async function listFunctions(db, event) {
   const { results } = await db
-    .prepare("SELECT id, name, starts_at, ends_at, seating FROM functions WHERE event = ?1 ORDER BY starts_at, id")
+    .prepare("SELECT id, name, starts_at, ends_at, seating, list_id FROM functions WHERE event = ?1 ORDER BY starts_at, id")
     .bind(event).all();
-  return results.map((r) => ({ id: r.id, name: r.name, startsAt: r.starts_at, endsAt: r.ends_at ?? null, seating: !!r.seating }));
+  return results.map((r) => ({ id: r.id, name: r.name, startsAt: r.starts_at, endsAt: r.ends_at ?? null, seating: !!r.seating, listId: r.list_id ?? null }));
 }
 
 /** Guest gallery closes this many days after the last function starts (open if no schedule). */
@@ -137,16 +140,21 @@ function galleryOpen(fns, now = Date.now()) {
 async function saveFunction(request, db, event, id) {
   const { errors, value } = parseFunctionInput(await request.json().catch(() => null));
   if (errors.length) return json({ error: errors.join("; ") }, 400);
+  // Only a seated function has a guest list, and it must be one of this event's lists
+  if (!value.seating) value.listId = null;
+  if (value.listId && !(await db.prepare("SELECT 1 FROM guest_lists WHERE event = ?1 AND id = ?2").bind(event, value.listId).first())) {
+    return json({ error: "guest list not found" }, 404);
+  }
   if (id) {
-    const r = await db.prepare("UPDATE functions SET name = ?3, starts_at = ?4, seating = ?5, ends_at = ?6 WHERE event = ?1 AND id = ?2")
-      .bind(event, id, value.name, value.startsAt, value.seating, value.endsAt).run();
+    const r = await db.prepare("UPDATE functions SET name = ?3, starts_at = ?4, seating = ?5, ends_at = ?6, list_id = ?7 WHERE event = ?1 AND id = ?2")
+      .bind(event, id, value.name, value.startsAt, value.seating, value.endsAt, value.listId).run();
     if (!r.meta.changes) return json({ error: "function not found" }, 404);
   } else {
     const n = (await db.prepare("SELECT COUNT(*) AS n FROM functions WHERE event = ?1").bind(event).first()).n;
     if (n >= MAX_FUNCTIONS) return json({ error: `at most ${MAX_FUNCTIONS} functions` }, 400);
     await db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()).run();
-    const r = await db.prepare("INSERT INTO functions (event, name, starts_at, seating, ends_at) VALUES (?1, ?2, ?3, ?4, ?5)")
-      .bind(event, value.name, value.startsAt, value.seating, value.endsAt).run();
+    const r = await db.prepare("INSERT INTO functions (event, name, starts_at, seating, ends_at, list_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+      .bind(event, value.name, value.startsAt, value.seating, value.endsAt, value.listId).run();
     id = r.meta.last_row_id;
   }
   return json({ ok: true, id, functions: await adminFunctions(db, event) });
@@ -169,11 +177,120 @@ async function setTimeZone(request, db, event) {
 
 async function adminFunctions(db, event) {
   const fns = await listFunctions(db, event);
-  const { results } = await db
-    .prepare("SELECT function_id, COUNT(*) AS n, COUNT(DISTINCT table_name) AS t FROM guests WHERE event = ?1 GROUP BY function_id")
-    .bind(event).all();
-  const counts = new Map(results.map((r) => [r.function_id, r]));
-  return fns.map((f) => ({ ...f, guests: counts.get(f.id)?.n ?? 0, tables: counts.get(f.id)?.t ?? 0 }));
+  const lists = await listCounts(db, event);
+  const main = await mainListId(db, event);
+  return fns.map((f) => {
+    const l = lists.get(f.listId) ?? (f.seating ? lists.get(main) : null);   // a seated function with none chosen uses the main list
+    return { ...f, guests: l?.guests ?? 0, tables: l?.tables ?? 0, listName: l?.name ?? null, usesMain: f.seating && !lists.has(f.listId) && !!l };
+  });
+}
+
+// --------------------------------------------------------------------------- //
+// Guest lists: uploaded once, with a unique name, then chosen per function
+// --------------------------------------------------------------------------- //
+
+async function mainListId(db, event) {
+  return (await db.prepare("SELECT main_list_id FROM events WHERE event = ?1").bind(event).first())?.main_list_id ?? null;
+}
+
+/** id -> {id, name, createdAt, guests, tables} for every list of the event. */
+async function listCounts(db, event) {
+  const { results } = await db.prepare(
+    "SELECT l.id, l.name, l.created_at, COUNT(g.id) AS n, COUNT(DISTINCT g.table_name) AS t " +
+    "FROM guest_lists l LEFT JOIN guests g ON g.list_id = l.id WHERE l.event = ?1 GROUP BY l.id ORDER BY l.created_at DESC, l.id DESC",
+  ).bind(event).all();
+  return new Map(results.map((r) => [r.id, { id: r.id, name: r.name, createdAt: r.created_at, guests: r.n, tables: r.t }]));
+}
+
+/** The lists with who uses each: [{id, name, createdAt, guests, tables, isMain, usedBy: [function names]}] */
+async function adminLists(db, event) {
+  const lists = await listCounts(db, event);
+  const fns = await listFunctions(db, event);
+  const main = await mainListId(db, event);
+  return [...lists.values()].map((l) => ({
+    ...l,
+    isMain: l.id === main,
+    usedBy: fns.filter((f) => f.seating && (f.listId ?? main) === l.id).map((f) => f.name),
+  }));
+}
+
+/** The list a function's guests look in: its own choice, else the event's main list (also for f=0). null = none yet. */
+async function listFor(db, event, fn) {
+  if (fn) {
+    const own = (await db.prepare(
+      "SELECT f.list_id FROM functions f JOIN guest_lists l ON l.id = f.list_id WHERE f.event = ?1 AND f.id = ?2",
+    ).bind(event, fn).first())?.list_id;
+    if (own) return own;
+  }
+  return mainListId(db, event);
+}
+
+async function uploadList(request, db, event, origin) {
+  const url = new URL(request.url);
+  const name = cleanListName(url.searchParams.get("name"));
+  if (!name) return json({ error: "Give the list a name." }, 400);
+  const key = listKey(name);
+  const text = await request.text();
+  if (new TextEncoder().encode(text).length > MAX_UPLOAD_BYTES) {
+    return json({ error: "file too large (1 MB max)" }, 413);
+  }
+  // ?headers=0: the file has no header row; columns are Guest, Table, Seat, Party in that order
+  const hasHeader = url.searchParams.get("headers") !== "0";
+  const { rows, errors } = parseGuestCsv(text, { hasHeader });
+  if (errors.length) return json({ error: "validation failed", details: errors }, 400);
+  const taken = () => json({ error: `There is already a guest list named "${name}". Use another name, or delete that list first.` }, 409);
+  if (await db.prepare("SELECT 1 FROM guest_lists WHERE event = ?1 AND name_key = ?2").bind(event, key).first()) return taken();
+
+  // each guest row finds its list by the name key (the list row is inserted earlier in the same batch)
+  const insert = db.prepare(
+    "INSERT INTO guests (event, list_id, display_name, search_key, table_name, seat, party) " +
+    "VALUES (?1, (SELECT id FROM guest_lists WHERE event = ?1 AND name_key = ?7), ?2, ?3, ?4, ?5, ?6)");
+  // One D1 batch = one transaction: a failed upload leaves nothing behind.
+  try {
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()),
+      db.prepare("INSERT INTO guest_lists (event, name, name_key, created_at) VALUES (?1, ?2, ?3, ?4)").bind(event, name, key, Date.now()),
+      // the first list an event gets becomes its main list
+      db.prepare("UPDATE events SET main_list_id = (SELECT id FROM guest_lists WHERE event = ?1 AND name_key = ?2) WHERE event = ?1 AND main_list_id IS NULL")
+        .bind(event, key),
+      ...rows.map((r) => insert.bind(event, r.displayName, r.searchKey, r.tableName, r.seat, r.party, key)),
+    ]);
+  } catch (err) {
+    if (/UNIQUE/i.test(String(err?.message ?? err))) return taken();   // two uploads with the same name at once
+    throw err;
+  }
+
+  return json({
+    event,
+    name,
+    count: rows.length,
+    tables: new Set(rows.map((r) => r.tableName)).size,
+    guest_url: guestUrl(origin, event, await getToken(db, event)),
+    lists: await adminLists(db, event),
+  });
+}
+
+async function deleteList(db, event, id) {
+  if (!(await db.prepare("SELECT 1 FROM guest_lists WHERE event = ?1 AND id = ?2").bind(event, id).first())) return json({ error: "list not found" }, 404);
+  await db.batch([
+    db.prepare("DELETE FROM guests WHERE event = ?1 AND list_id = ?2").bind(event, id),
+    // functions that used it go back to the main list
+    db.prepare("UPDATE functions SET list_id = NULL WHERE event = ?1 AND list_id = ?2").bind(event, id),
+    db.prepare("UPDATE events SET main_list_id = NULL WHERE event = ?1 AND main_list_id = ?2").bind(event, id),
+    db.prepare("DELETE FROM guest_lists WHERE event = ?1 AND id = ?2").bind(event, id),
+    // if that was the main list, the oldest remaining list takes over (the host can pick another)
+    db.prepare("UPDATE events SET main_list_id = (SELECT id FROM guest_lists WHERE event = ?1 ORDER BY created_at, id LIMIT 1) WHERE event = ?1 AND main_list_id IS NULL").bind(event),
+  ]);
+  return json({ ok: true, lists: await adminLists(db, event), functions: await adminFunctions(db, event) });
+}
+
+async function setMainList(request, db, event) {
+  const id = Number((await request.json().catch(() => null))?.id);
+  if (!Number.isInteger(id) || id < 1 || !(await db.prepare("SELECT 1 FROM guest_lists WHERE event = ?1 AND id = ?2").bind(event, id).first())) {
+    return json({ error: "list not found" }, 404);
+  }
+  await db.prepare("UPDATE events SET main_list_id = ?2 WHERE event = ?1").bind(event, id).run();
+  return json({ ok: true, lists: await adminLists(db, event), functions: await adminFunctions(db, event) });
 }
 
 // --------------------------------------------------------------------------- //
@@ -183,14 +300,14 @@ async function adminFunctions(db, event) {
 async function search(db, event, fn, query) {
   const q = normalizeName(query);
   if (q.replaceAll(" ", "").length < MIN_QUERY_LEN) return [];
-  // A seated function without its own chart uses the main list (function 0)
-  if (fn && !(await db.prepare("SELECT 1 FROM guests WHERE event = ?1 AND function_id = ?2 LIMIT 1").bind(event, fn).first())) fn = 0;
+  const list = await listFor(db, event, fn);
+  if (!list) return [];
   const { sql, params } = buildSearchSql(q.split(" ").slice(0, MAX_QUERY_TOKENS));
-  const { results } = await db.prepare(sql).bind(event, fn, ...params).all();
+  const { results } = await db.prepare(sql).bind(event, list, ...params).all();
   return results.map((r) => ({ id: r.id, name: r.display_name, table: r.table_name }));
 }
 
-/** Names only, from every seating list (for "who took this photo"), each person once. */
+/** Names only, from every guest list (for "who took this photo"), each person once. */
 async function names(db, event, query) {
   const q = normalizeName(query);
   if (q.replaceAll(" ", "").length < MIN_QUERY_LEN) return [];
@@ -201,12 +318,12 @@ async function names(db, event, query) {
 
 async function getGuest(db, event, id) {
   const row = await db
-    .prepare("SELECT id, function_id, display_name, table_name, seat, party FROM guests WHERE event = ?1 AND id = ?2")
+    .prepare("SELECT id, list_id, display_name, table_name, seat, party FROM guests WHERE event = ?1 AND id = ?2")
     .bind(event, id).first();
   if (!row) return null;
   const { results: mates } = await db
-    .prepare("SELECT display_name FROM guests WHERE event = ?1 AND function_id = ?2 AND table_name = ?3 AND id != ?4 ORDER BY display_name")
-    .bind(event, row.function_id, row.table_name, id).all();
+    .prepare("SELECT display_name FROM guests WHERE event = ?1 AND list_id = ?2 AND table_name = ?3 AND id != ?4 ORDER BY display_name")
+    .bind(event, row.list_id, row.table_name, id).all();
   return {
     id: row.id,
     name: row.display_name,
@@ -217,42 +334,11 @@ async function getGuest(db, event, id) {
   };
 }
 
-async function upload(request, db, event, fn, origin) {
-  if (fn) {
-    const f = await db.prepare("SELECT id FROM functions WHERE event = ?1 AND id = ?2").bind(event, fn).first();
-    if (!f) return json({ error: "function not found" }, 404);
-  }
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_UPLOAD_BYTES) {
-    return json({ error: "file too large (1 MB max)" }, 413);
-  }
-  // ?headers=0: the file has no header row; columns are Guest, Table, Seat, Party in that order
-  const hasHeader = new URL(request.url).searchParams.get("headers") !== "0";
-  const { rows, errors } = parseGuestCsv(text, { hasHeader });
-  if (errors.length) return json({ error: "validation failed", details: errors }, 400);
-
-  const insert = db.prepare(
-    "INSERT INTO guests (event, function_id, display_name, search_key, table_name, seat, party) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)");
-  // One D1 batch = one transaction: a failed upload leaves the old list intact.
-  await db.batch([
-    db.prepare("INSERT OR IGNORE INTO events (event, guest_token) VALUES (?1, ?2)").bind(event, newGuestToken()),
-    db.prepare("DELETE FROM guests WHERE event = ?1 AND function_id = ?2").bind(event, fn),
-    ...rows.map((r) => insert.bind(event, fn, r.displayName, r.searchKey, r.tableName, r.seat, r.party)),
-  ]);
-
-  return json({
-    event,
-    function: fn,
-    count: rows.length,
-    tables: new Set(rows.map((r) => r.tableName)).size,
-    guest_url: guestUrl(origin, event, await getToken(db, event)),
-  });
-}
-
 async function stats(db, event, fn, origin) {
-  const row = await db
-    .prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT table_name) AS t FROM guests WHERE event = ?1 AND function_id = ?2")
-    .bind(event, fn).first();
+  const list = await listFor(db, event, fn);
+  const row = list
+    ? await db.prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT table_name) AS t FROM guests WHERE event = ?1 AND list_id = ?2").bind(event, list).first()
+    : null;
   const token = await getToken(db, event);
   return {
     event,
@@ -610,7 +696,13 @@ export default {
             await db.prepare("DELETE FROM admins WHERE event = ?1 AND login = ?2").bind(event, login).run();
             return json({ ok: true, team: await team(db, event) });
           }
-          case "POST /api/admin/upload": return upload(request, db, event, fn, url.origin);
+          case "POST /api/admin/upload": return uploadList(request, db, event, url.origin);
+          case "GET /api/admin/lists": return json({ lists: await adminLists(db, event) });
+          case "DELETE /api/admin/list": {
+            const id = intParam(url.searchParams.get("id"));
+            return id ? deleteList(db, event, id) : json({ error: "missing id" }, 400);
+          }
+          case "PUT /api/admin/main-list": return setMainList(request, db, event);
           case "GET /api/admin/stats": return json(await stats(db, event, fn, url.origin));
           case "GET /api/admin/functions": return json({ functions: await adminFunctions(db, event), tz: await getTimeZone(db, event) });
           case "PUT /api/admin/timezone": return setTimeZone(request, db, event);
@@ -624,7 +716,6 @@ export default {
             if (!id) return json({ error: "missing id" }, 400);
             await db.batch([
               db.prepare("DELETE FROM functions WHERE event = ?1 AND id = ?2").bind(event, id),
-              db.prepare("DELETE FROM guests WHERE event = ?1 AND function_id = ?2").bind(event, id),
               // its photos go back to following the time they were taken
               db.prepare("UPDATE photos SET function_id = NULL WHERE event = ?1 AND function_id = ?2").bind(event, id),
             ]);

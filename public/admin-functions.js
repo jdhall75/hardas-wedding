@@ -1,6 +1,7 @@
-// Admin schedule: the functions of a multi-day wedding (name, start, seating switch,
-// and a seating CSV per seated function), in the event's time zone (event-time.js).
-// Uses $, call, show from admin.html; Gallery.twoTap; EventTime.
+// Admin schedule: the functions of a multi-day wedding (name, start, a seating switch and,
+// for a seated function, which uploaded guest list it uses), in the event's time zone (event-time.js).
+// Guest lists are uploaded once in the "Guest lists" section (admin-lists.js), not per function.
+// Uses $, call, show from admin.html; Gallery.twoTap; EventTime; Lists.
 "use strict";
 
 const Schedule = (() => {
@@ -13,7 +14,8 @@ const Schedule = (() => {
 
   function seatingText(f) {
     if (!f.seating) return "No seating: guests see photos";
-    return f.guests ? `Seating: ${plural(f.guests, "guest")} at ${plural(f.tables, "table")}` : "Seating: uses the main list";
+    if (!f.listName) return "Seating: no guest list yet. Upload one, then choose it here.";
+    return `Seating: ${f.usesMain ? "main list " : "list "}"${f.listName}" (${plural(f.guests, "guest")} at ${plural(f.tables, "table")})`;
   }
 
   const sameDay = (f) => EventTime.sameDay(f.startsAt, f.endsAt, tz);
@@ -29,8 +31,6 @@ const Schedule = (() => {
         <p class="seat"></p>
         <div class="row">
           <button type="button" class="ghost edit" aria-describedby="${id}-name">Edit</button>
-          ${f.seating ? `<label class="file-btn">Upload seating CSV
-            <input type="file" accept=".csv,text/csv" class="sr-only" aria-describedby="${id}-name"></label>` : ""}
           <button type="button" class="ghost del" aria-describedby="${id}-name">Delete</button>
         </div>`;
       li.querySelector("h2").textContent = f.name;
@@ -39,27 +39,31 @@ const Schedule = (() => {
         : when(f.startsAt);
       li.querySelector(".seat").textContent = seatingText(f);
       li.querySelector(".edit").addEventListener("click", () => edit(f));
-      li.querySelector("input[type=file]")?.addEventListener("change", async (e) => {
-        const file = e.target.files[0];
-        e.target.value = "";
-        if (!file) return;
-        const j = await call("POST", "upload", await file.text(), null, uploadQuery({ f: f.id }));
-        if (j) { show(true, `${f.name}: loaded ${plural(j.count, "guest")} across ${plural(j.tables, "table")}.`); load(); }
-      });
       const del = li.querySelector(".del");
       Gallery.twoTap(del, {
-        armed: () => ({ text: "Tap again to delete", prompt: `Tap again to delete ${f.name}${f.guests ? " and its seating list" : ""}.` }),
+        armed: () => ({ text: "Tap again to delete", prompt: `Tap again to delete ${f.name}. Its guest list stays.` }),
         reset: () => (del.textContent = "Delete"),
         announce: (t) => (status.textContent = t),
         async run() {
           const j = await call("DELETE", "function", undefined, null, { id: f.id });
-          if (j) { set(j.functions); status.textContent = `${f.name} deleted.`; }
+          if (j) { set(j.functions); Lists.load(); status.textContent = `${f.name} deleted.`; }
         },
       });
       return li;
     }));
     status.textContent = fns.length ? plural(fns.length, "function") : "No functions yet. Without any, the guest page always shows seat search.";
   }
+
+  /** Fill the "Guest list" choice of the form from the uploaded lists. "" = the main list. */
+  function fillLists(keep = $("fn-guest-list").value) {
+    const lists = Lists.lists;
+    $("fn-guest-list").replaceChildren(
+      new Option(lists.length ? "Main list" : "Main list (upload a list first)", ""),
+      ...lists.map((l) => new Option(l.name, String(l.id))));
+    if ([...$("fn-guest-list").options].some((o) => o.value === keep)) $("fn-guest-list").value = keep;
+  }
+  document.addEventListener("lists:change", () => fillLists());   // sent by admin-lists.js
+  $("fn-seating").addEventListener("change", () => ($("fn-list-wrap").hidden = !$("fn-seating").checked));
 
   function set(next) {
     fns = next;
@@ -106,6 +110,8 @@ const Schedule = (() => {
     $("fn-start").value = f ? EventTime.toInput(f.startsAt, tz) : "";
     $("fn-end").value = f?.endsAt ? EventTime.toInput(f.endsAt, tz) : "";
     $("fn-seating").checked = !!f?.seating;
+    fillLists(f?.listId ? String(f.listId) : "");
+    $("fn-list-wrap").hidden = !f?.seating;
     if (f) { form.scrollIntoView({ block: "center" }); $("fn-name").focus(); }
   }
 
@@ -119,7 +125,8 @@ const Schedule = (() => {
       $("fn-end").reportValidity();
       return;
     }
-    const body = { name: $("fn-name").value.trim(), startsAt, endsAt, seating: $("fn-seating").checked };
+    const body = { name: $("fn-name").value.trim(), startsAt, endsAt, seating: $("fn-seating").checked,
+                   listId: $("fn-seating").checked && $("fn-guest-list").value ? Number($("fn-guest-list").value) : null };
     const j = editing
       ? await call("PUT", "function", body, null, { id: editing })
       : await call("POST", "functions", body);
@@ -127,11 +134,12 @@ const Schedule = (() => {
     status.textContent = editing ? `${body.name} saved.` : `${body.name} added.`;
     edit(null);
     set(j.functions);
+    Lists.load();                 // which functions use each list may have changed
   });
   $("fn-end").addEventListener("input", () => $("fn-end").setCustomValidity(""));
   $("fn-cancel").addEventListener("click", () => edit(null));
   $("fn-load").addEventListener("click", load);
   document.addEventListener("admin:event", () => { edit(null); tz = null; $("fn-tz-wrap").hidden = true; set([]); load(); });
 
-  return { load, get fns() { return fns; }, get tz() { return tz; }, onChange: (fn) => listeners.push(fn) };
+  return { load, set, get fns() { return fns; }, get tz() { return tz; }, onChange: (fn) => listeners.push(fn) };
 })();
