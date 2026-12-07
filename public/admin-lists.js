@@ -1,5 +1,5 @@
-// Admin: the guest lists that have been uploaded. Each shows its name, the day it was created,
-// how many guests and tables it holds, and which functions use it, with a Delete button.
+// Admin: the guest lists that have been uploaded, one table row each: name, the day it was created,
+// guests, tables, which functions use it (or "Main list"), and a Delete button.
 // List names are unique within an event (the server refuses a repeat). A function with seating
 // picks one of these lists in its own form (admin-functions.js); the "Main list" is the one
 // guests search when the event has no schedule.
@@ -8,28 +8,27 @@
 "use strict";
 
 const Lists = (() => {
-  const ul = $("list-list"), status = $("lists-status"), mainSel = $("main-list");
+  const ul = $("list-list")  /* the table body */, status = $("lists-status"), mainSel = $("main-list");
   let lists = [];
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const created = (ms) => EventTime.format(ms, Schedule.tz, { year: "numeric", month: "short", day: "numeric" });
 
+  /** One table row per list: name, created date, guests, tables, who uses it, and Delete. */
   function render() {
     ul.replaceChildren(...lists.map((l) => {
-      const li = document.createElement("li");
-      li.className = "fn";
-      const id = `list-${l.id}`;
-      li.innerHTML = `
-        <h2 id="${id}-name"></h2>
-        <p class="made"></p>
-        <p class="size"></p>
-        <p class="use"></p>
-        <div class="row"><button type="button" class="ghost del" aria-describedby="${id}-name">Delete</button></div>`;
-      li.querySelector("h2").textContent = l.name;
-      li.querySelector(".made").textContent = `Created ${created(l.createdAt)}`;
-      li.querySelector(".size").textContent = `${plural(l.guests, "guest")} at ${plural(l.tables, "table")}`;
-      const uses = [...(l.isMain ? ["the main list"] : []), ...l.usedBy];
-      li.querySelector(".use").textContent = uses.length ? `Used by: ${[...new Set(uses)].join(", ")}` : "Not used yet";
-      const del = li.querySelector(".del");
+      const tr = document.createElement("tr");
+      const cell = (text, cls) => { const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; tr.append(td); return td; };
+      const name = cell(l.name, "lname");
+      name.id = `list-${l.id}-name`;
+      cell(created(l.createdAt));
+      cell(String(l.guests), "num");
+      cell(String(l.tables), "num");
+      const uses = [...(l.isMain ? ["Main list"] : []), ...l.usedBy];
+      cell(uses.length ? uses.join(", ") : "Not used yet");
+      const del = document.createElement("button");
+      del.type = "button"; del.className = "ghost del"; del.textContent = "Delete";
+      del.setAttribute("aria-describedby", name.id);
+      const act = document.createElement("td"); act.append(del); tr.append(act);
       Gallery.twoTap(del, {
         armed: () => ({
           text: "Tap again to delete",
@@ -46,8 +45,9 @@ const Lists = (() => {
           status.textContent = `${l.name} deleted.`;
         },
       });
-      return li;
+      return tr;
     }));
+    $("list-table").hidden = !lists.length;
     status.textContent = lists.length ? plural(lists.length, "list") : "No guest lists yet. Upload one above.";
     $("main-wrap").hidden = !lists.length;
     mainSel.replaceChildren(...lists.map((l) => new Option(l.name, String(l.id))));

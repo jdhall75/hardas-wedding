@@ -91,6 +91,7 @@ const Signin = (() => {
     remember(event);
     document.title = `${event} · Wedding Admin`;
     $("out").hidden = true;
+    $("linkbox").hidden = true; $("qr-msg").textContent = "";
     document.dispatchEvent(new CustomEvent("admin:event", { detail: { event, role: events.find((x) => x.event === event)?.role } }));
   }
   $("event-pick").addEventListener("change", (e) => useEvent(e.target.value));

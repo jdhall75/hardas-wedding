@@ -140,6 +140,7 @@
     <nav id="sec-nav" class="sec-nav" aria-label="Sections">
       <a href="#sec-upload">Upload a list</a>
       <a href="#sec-lists">Guest lists</a>
+      <a href="#sec-qr">QR code</a>
       <a href="#sec-preview">Preview</a>
       <a href="#sec-schedule">Functions</a>
       <a href="#sec-people">People</a>
@@ -161,23 +162,10 @@
         must be Guest, Table, Seat, Party, in that order (leave Seat or Party empty if you don't use them).
         Applies to every guest list you upload here.</p>
       <button id="go" type="submit">Upload list</button>
-      <div class="row">
-        <button id="show" type="button" class="ghost">Show QR link</button>
-        <button id="rotate" type="button" class="ghost">New guest token</button>
-      </div>
     </form>
 
     <div id="out" hidden>
       <pre id="msg"></pre>
-      <div id="linkbox" hidden>
-        <p class="caps" style="margin:1rem 0 .3rem">Guest link (put this in the QR)</p>
-        <a id="link" target="_blank"></a>
-        <div id="qr"></div>
-        <div class="row" style="margin-top:.75rem">
-          <button id="copy" type="button" class="ghost">Copy link</button>
-          <button id="dl" type="button" class="ghost">Download QR (SVG)</button>
-        </div>
-      </div>
     </div>
     </section>
 
@@ -185,11 +173,38 @@
     <section class="block" id="sec-lists" aria-labelledby="lists-title">
       <header><p class="caps">Uploaded</p><h1 id="lists-title">Guest lists</h1></header>
       <p id="lists-status" class="note" role="status"></p>
-      <ul id="list-list" class="fn-list" aria-label="Guest lists"></ul>
+      <div class="table-wrap">
+        <table id="list-table" class="data" aria-label="Guest lists">
+          <thead><tr>
+            <th scope="col">List name</th><th scope="col">Created</th><th scope="col" class="num">Guests</th>
+            <th scope="col" class="num">Tables</th><th scope="col">Used by</th><th scope="col">Actions</th>
+          </tr></thead>
+          <tbody id="list-list"></tbody>
+        </table>
+      </div>
       <div id="main-wrap" class="pv-fn" hidden>
         <label class="caps" for="main-list">Main list</label>
         <select id="main-list" aria-describedby="main-hint"></select>
         <p id="main-hint" class="hint">Guests search this list when the event has no schedule, and so does any function with seating that has no list chosen.</p>
+      </div>
+    </section>
+
+    <!-- The guest link and its QR code (put the QR on the printed signs) -->
+    <section class="block" id="sec-qr" aria-labelledby="qr-title">
+      <header><p class="caps">Share</p><h1 id="qr-title">Guest link and QR code</h1></header>
+      <div class="row">
+        <button id="show" type="button" class="ghost">Show QR link</button>
+        <button id="rotate" type="button" class="ghost">New guest token</button>
+      </div>
+      <p id="qr-msg" class="note" role="status"></p>
+      <div id="linkbox" hidden>
+        <p class="caps" style="margin:.5rem 0 .3rem">Guest link (put this in the QR)</p>
+        <a id="link" target="_blank"></a>
+        <div id="qr"></div>
+        <div class="row" style="margin-top:.75rem">
+          <button id="copy" type="button" class="ghost">Copy link</button>
+          <button id="dl" type="button" class="ghost">Download QR (SVG)</button>
+        </div>
       </div>
     </section>
 
@@ -314,6 +329,12 @@
       $("out").hidden = false;
       $("msg").className = ok ? "ok" : "err";
       $("msg").textContent = text;
+      if (url) showLink(url);
+    }
+
+    /** The guest link and its QR code, in their own card. */
+    function showLink(url, text) {
+      if (text !== undefined) $("qr-msg").textContent = text;
       $("linkbox").hidden = !url;
       if (!url) return;
       $("link").href = url; $("link").textContent = url;
@@ -371,8 +392,7 @@
     $("show").addEventListener("click", async () => {
       const j = await call("GET", "stats");
       if (j) Schedule.load();
-      if (j) show(true, (j.count ? `Main list: ${j.count} guests across ${j.tables} tables.` : "No main list yet.") +
-                        (j.guest_url ? "" : "\nNo guest link yet. Upload a list first."), j.guest_url);
+      if (j) showLink(j.guest_url, j.guest_url ? "" : "No guest link yet. Upload a list first.");
     });
 
     document.addEventListener("admin:event", () => $("show").click());
@@ -380,7 +400,7 @@
     $("rotate").addEventListener("click", async () => {
       if (!confirm("Issue a new guest token? Any QR codes already printed will stop working.")) return;
       const j = await call("POST", "rotate-token");
-      if (j) show(true, "New token issued. Reprint the QR code.", j.guest_url);
+      if (j) showLink(j.guest_url, "New token issued. Reprint the QR code.");
     });
 
     $("copy").addEventListener("click", () => navigator.clipboard?.writeText($("link").href));
