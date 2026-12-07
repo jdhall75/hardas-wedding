@@ -686,3 +686,41 @@ test("guest lists: unique names, created date, delete, main list, per-function c
   assert.deepEqual(await find("mira", fid), []);
   assert.equal((await find("asha", fid))[0].table, "1");            // the main list was deleted, so the remaining list took over
 });
+
+test("edit a list's guests: changes and deletes apply together; names stay unique", async () => {
+  const E = "edit-guests";
+  const up = await (await load("name,table,seat,party\nAsha Rao,1,1,Rao family\nVik Rao,1,2,Rao family\nMira Das,2,,\n", E, "Family")).json();
+  const list = up.lists[0].id;
+  const url = `/api/admin/guests?e=${E}&list=${list}`;
+  const put = (body, headers = AUTH) => jsonReq(url, "PUT", body, headers);
+  const get = async () => (await (await req(url, { headers: AUTH })).json()).guests;
+  const [asha, mira, vik] = await get();   // sorted by name
+  assert.deepEqual([asha.name, asha.table, asha.seat, asha.party], ["Asha Rao", "1", "1", "Rao family"]);
+
+  // auth and scope
+  assert.equal((await req(url, { headers: { authorization: "Bearer nope" } })).status, 401);
+  assert.equal((await req(`/api/admin/guests?e=${E}&list=999999`, { headers: AUTH })).status, 404);
+  assert.equal((await req(`/api/admin/guests?e=other-event&list=${list}`, { headers: AUTH })).status, 404);
+
+  // a rejected save changes nothing: empty table, a name that collides, an unknown guest
+  assert.equal((await put({ changes: [{ id: asha.id, name: "Asha Rao", table: "", seat: "", party: "" }] })).status, 400);
+  assert.equal((await put({ changes: [{ id: vik.id, name: " asha   RAO ", table: "1", seat: "", party: "" }] })).status, 409);
+  assert.equal((await put({ changes: [{ id: 999999, name: "X Y", table: "1" }] })).status, 400);
+  assert.equal((await put({ deletes: [999999] })).status, 400);
+  assert.deepEqual((await get()).map((g) => g.name), ["Asha Rao", "Mira Das", "Vik Rao"]);
+
+  // edit one guest, delete another; the search finds the new name and tablemates follow the new table
+  const ok = await put({ changes: [{ id: asha.id, name: "Asha  Rao-Patel", table: "Lotus", seat: "4", party: "" }], deletes: [mira.id] });
+  assert.equal(ok.status, 200);
+  const j = await ok.json();
+  assert.deepEqual([j.saved, j.deleted], [1, 1]);
+  assert.deepEqual(j.guests.map((g) => [g.name, g.table, g.seat]), [["Asha Rao-Patel", "Lotus", "4"], ["Vik Rao", "1", "2"]]);
+  assert.equal(j.lists[0].guests, 2);
+  assert.deepEqual(await names("patel", E), ["Asha Rao-Patel"]);
+  assert.deepEqual(await names("mira", E), []);
+
+  // swapping two names in one save is fine (uniqueness is checked on the finished list)
+  assert.equal((await put({ changes: [
+    { id: asha.id, name: "Vik Rao", table: "Lotus", seat: "4", party: "" },
+    { id: vik.id, name: "Asha Rao-Patel", table: "1", seat: "2", party: "" }] })).status, 200);
+});

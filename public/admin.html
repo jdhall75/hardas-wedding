@@ -140,6 +140,7 @@
     <nav id="sec-nav" class="sec-nav" aria-label="Sections">
       <a href="#sec-upload">Upload a list</a>
       <a href="#sec-lists">Guest lists</a>
+      <a href="#sec-guests">Edit guests</a>
       <a href="#sec-qr">QR code</a>
       <a href="#sec-preview">Preview</a>
       <a href="#sec-schedule">Functions</a>
@@ -186,6 +187,28 @@
         <label class="caps" for="main-list">Main list</label>
         <select id="main-list" aria-describedby="main-hint"></select>
         <p id="main-hint" class="hint">Guests search this list when the event has no schedule, and so does any function with seating that has no list chosen.</p>
+      </div>
+    </section>
+
+    <!-- Edit the guests of one list in place (admin-guests.js) -->
+    <section class="block" id="sec-guests" aria-labelledby="ed-title">
+      <header><p class="caps">Guests</p><h1 id="ed-title">Edit guests</h1></header>
+      <p class="hint" id="ed-hint">Double-click a cell (or tap it on a phone) to change it. Changed cells turn green. Delete marks a guest for
+        removal. Nothing is saved until you press <b>Save changes</b>.</p>
+      <div class="ed-controls">
+        <div><label class="caps" for="ed-list">Guest list</label><select id="ed-list"></select></div>
+        <div><label class="caps" for="ed-find">Find a guest</label><input id="ed-find" type="search" autocomplete="off" placeholder="Start typing a name"></div>
+      </div>
+      <p id="ed-status" class="note" role="status"></p>
+      <div class="table-wrap ed-wrap">
+        <table id="ed-table" class="data editable" aria-label="Guests in the chosen list" aria-describedby="ed-hint">
+          <thead><tr>
+            <th scope="col">Guest</th><th scope="col">Table</th><th scope="col">Seat</th><th scope="col">Party</th>
+            <th scope="col" class="ed-save"><button id="ed-save" type="button" disabled>Save changes</button>
+              <button id="ed-discard" type="button" class="link-btn" hidden>Discard</button></th>
+          </tr></thead>
+          <tbody id="ed-body"></tbody>
+        </table>
       </div>
     </section>
 
@@ -419,6 +442,7 @@
   <script src="/event-time.js"></script>
   <script src="/admin-functions.js"></script>
   <script src="/admin-lists.js"></script>
+  <script src="/admin-guests.js"></script>
   <script src="/seat-view.js"></script>
   <script src="/admin-preview.js"></script>
   <script src="/admin-photos.js"></script>

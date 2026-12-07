@@ -190,6 +190,14 @@ started (or the first, before anything starts). If it has seating, guests see se
 for that function's list; if not, they see the camera, share and gallery links. With no
 functions at all, the page always shows seat search (the original behaviour).
 
+### Editing guests
+
+**Edit guests** in the admin page shows one list as a table (Guest, Table, Seat, Party). Double-click a
+cell (tap it on a phone, or press Enter on it) to edit it; changed cells turn light green. **Delete** marks
+a guest for removal (**Undo** takes it back). **Save changes**, in the table header, sends every edit and
+delete together, or none of them if one is refused (an empty name or table, or two guests with the same
+name). **Discard** drops the unsaved edits. A box above the table finds a guest by any text in the row.
+
 ### Photo albums
 
 Each function is a photo album. A function can also have an optional **end** time; left

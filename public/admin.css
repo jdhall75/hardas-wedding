@@ -124,3 +124,18 @@ html.admin table.data .num { text-align: right; font-variant-numeric: tabular-nu
 html.admin table.data td.lname { font-weight: 600; }
 html.admin table.data td button { min-height: 36px; padding: .3rem .8rem; font-size: .9rem; white-space: nowrap; }
 html.admin table.data td:nth-child(2) { white-space: nowrap; }
+
+/* ---- the editable guest table ------------------------------------------------- */
+html.admin .ed-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin-bottom: .5rem; }
+html.admin .ed-wrap { max-height: 70vh; overflow: auto; }              /* long lists scroll; the header row stays put */
+html.admin table.editable { min-width: 44rem; }
+html.admin table.editable thead th { position: sticky; top: 0; z-index: 1; }
+html.admin table.editable th.ed-save { text-align: right; white-space: nowrap; text-transform: none; letter-spacing: 0; }
+html.admin table.editable th.ed-save button:not(.link-btn) { min-height: 36px; padding: .3rem .9rem; font-size: .9rem; }
+html.admin table.editable td { cursor: cell; min-width: 5rem; }
+html.admin table.editable td:focus-visible { outline: 2px solid #1d4ed8; outline-offset: -2px; }
+html.admin table.editable td.editing { padding: .25rem; }
+html.admin table.editable td.editing input { width: 100%; min-height: 36px; padding: .3rem .5rem; }
+html.admin table.editable td.changed { background: #dcfce7; box-shadow: inset 3px 0 0 #16a34a; }   /* light green: edited, not yet saved */
+html.admin table.editable tr.deleting td { background: #fee2e2; color: #7f1d1d; text-decoration: line-through; cursor: default; }
+html.admin table.editable tr.deleting td:last-child { text-decoration: none; }

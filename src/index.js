@@ -31,6 +31,8 @@
  *   GET  /api/admin/lists?e=                -> the uploaded lists: name, created date, counts, who uses each
  *   DELETE /api/admin/list?e=&id=           -> delete a list and its guests
  *   PUT  /api/admin/main-list?e=            -> {id}: the list used when there is no schedule, or a seated function has none chosen
+ *   GET  /api/admin/guests?e=&list=         -> every guest of one list: [{id, name, table, seat, party}]
+ *   PUT  /api/admin/guests?e=&list=         -> {changes: [{id, name, table, seat, party}], deletes: [id]}, all or nothing
  *   GET  /api/admin/stats?e=&f=             -> counts of the list function f uses (0 = the main list) + current guest_url
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
  *   GET  /api/admin/errors?e=               -> the latest 100 phone-side error reports
@@ -282,6 +284,71 @@ async function deleteList(db, event, id) {
     db.prepare("UPDATE events SET main_list_id = (SELECT id FROM guest_lists WHERE event = ?1 ORDER BY created_at, id LIMIT 1) WHERE event = ?1 AND main_list_id IS NULL").bind(event),
   ]);
   return json({ ok: true, lists: await adminLists(db, event), functions: await adminFunctions(db, event) });
+}
+
+// --------------------------------------------------------------------------- //
+// Editing the guests of one list (the admin's editable table)
+// --------------------------------------------------------------------------- //
+
+const MAX_EDIT_ROWS = 5000;
+
+async function guestRows(db, event, list) {
+  const { results } = await db.prepare(
+    "SELECT id, display_name, table_name, seat, party FROM guests WHERE event = ?1 AND list_id = ?2 ORDER BY display_name, id LIMIT ?3",
+  ).bind(event, list, MAX_EDIT_ROWS).all();
+  return results.map((r) => ({ id: r.id, name: r.display_name, table: r.table_name, seat: r.seat ?? "", party: r.party ?? "" }));
+}
+
+const oneLine = (v, max) => String(v ?? "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+
+/** Apply the edits of one Save: all of them or none. Names stay unique within the list. */
+async function saveGuests(request, db, event, list) {
+  const body = await request.json().catch(() => null);
+  const changes = Array.isArray(body?.changes) ? body.changes : [];
+  const deletes = Array.isArray(body?.deletes) ? body.deletes.map(Number) : [];
+  if (changes.length + deletes.length > MAX_EDIT_ROWS) return json({ error: "too many changes at once" }, 400);
+
+  const current = new Map((await guestRows(db, event, list)).map((r) => [r.id, r]));
+  const problems = [], edits = [];
+  for (const c of changes) {
+    const row = current.get(Number(c?.id));
+    if (!row) { problems.push("A guest you changed was removed in the meantime. Reload the list and try again."); break; }
+    const name = oneLine(c.name, 100), table = oneLine(c.table, 60);
+    if (!name) { problems.push(`${row.name}: the name can't be empty`); continue; }
+    if (!table) { problems.push(`${name}: the table can't be empty`); continue; }
+    if (!normalizeName(name)) { problems.push(`${name}: the name has no letters or numbers to search for`); continue; }
+    edits.push({ id: row.id, name, table, seat: oneLine(c.seat, 20), party: oneLine(c.party, 100) });
+  }
+  for (const id of deletes) if (!current.has(id)) { problems.push("A guest you deleted was already removed. Reload the list and try again."); break; }
+  if (problems.length) return json({ error: problems.join("\n") }, 400);
+
+  // the list as it would be afterwards: names must stay unique (guests find themselves by name)
+  const after = new Map(current);
+  for (const id of deletes) after.delete(id);
+  for (const e of edits) after.set(e.id, e);
+  const seen = new Map();
+  for (const r of after.values()) {
+    const key = normalizeName(r.name);
+    if (seen.has(key)) return json({ error: `Two guests would both be named "${r.name}" (or "${seen.get(key)}"). Add a middle initial or suffix to tell them apart.` }, 409);
+    seen.set(key, r.name);
+  }
+
+  const upd = db.prepare("UPDATE guests SET display_name = ?4, search_key = ?5, table_name = ?6, seat = ?7, party = ?8 WHERE event = ?1 AND list_id = ?2 AND id = ?3");
+  const del = db.prepare("DELETE FROM guests WHERE event = ?1 AND list_id = ?2 AND id = ?3");
+  try {
+    // Deletes first. Then edited rows get a throwaway key ("#<id>": normalized names never contain "#") so that
+    // two guests can swap names in one save without the unique key objecting halfway through.
+    const park = db.prepare("UPDATE guests SET search_key = '#' || id WHERE event = ?1 AND list_id = ?2 AND id = ?3");
+    await db.batch([
+      ...deletes.map((id) => del.bind(event, list, id)),
+      ...edits.map((e) => park.bind(event, list, e.id)),
+      ...edits.map((e) => upd.bind(event, list, e.id, e.name, normalizeName(e.name), e.table, e.seat, e.party)),
+    ]);
+  } catch (err) {
+    if (/UNIQUE/i.test(String(err?.message ?? err))) return json({ error: "Two guests would have the same name. Change one and save again." }, 409);
+    throw err;
+  }
+  return json({ ok: true, saved: edits.length, deleted: deletes.length, guests: await guestRows(db, event, list), lists: await adminLists(db, event), functions: await adminFunctions(db, event) });
 }
 
 async function setMainList(request, db, event) {
@@ -703,6 +770,14 @@ export default {
             return id ? deleteList(db, event, id) : json({ error: "missing id" }, 400);
           }
           case "PUT /api/admin/main-list": return setMainList(request, db, event);
+          case "GET /api/admin/guests":
+          case "PUT /api/admin/guests": {
+            const list = intParam(url.searchParams.get("list"));
+            if (!list || !(await db.prepare("SELECT 1 FROM guest_lists WHERE event = ?1 AND id = ?2").bind(event, list).first())) {
+              return json({ error: "list not found" }, 404);
+            }
+            return method === "GET" ? json({ guests: await guestRows(db, event, list) }) : saveGuests(request, db, event, list);
+          }
           case "GET /api/admin/stats": return json(await stats(db, event, fn, url.origin));
           case "GET /api/admin/functions": return json({ functions: await adminFunctions(db, event), tz: await getTimeZone(db, event) });
           case "PUT /api/admin/timezone": return setTimeZone(request, db, event);
