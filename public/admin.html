@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="admin">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Wedding Admin</title>
+  <title>Wedding admin</title>
   <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/share.css">
@@ -90,17 +90,10 @@
     .team-list li button { flex: none; }
     .team-form { background: var(--card); border: 1px solid var(--line); padding: 1rem; }
   </style>
+  <!-- admin look: plain system font, white cards on a grey page (not the guest pages' watercolor style) -->
+  <link rel="stylesheet" href="/admin.css">
 </head>
 <body>
-  <!-- watercolor bouquets from the welcome sign, as on the seating page -->
-  <img class="bloom bloom-tl" alt="" aria-hidden="true" decoding="async"
-       src="/art/bloom/top-left-800.webp"
-       srcset="/art/bloom/top-left-800.webp 645w, /art/bloom/top-left-1400.webp 1129w"
-       sizes="(orientation: landscape) 52vh, 78vw">
-  <img class="bloom bloom-br" alt="" aria-hidden="true" decoding="async"
-       src="/art/bloom/bottom-right-800.webp"
-       srcset="/art/bloom/bottom-right-800.webp 664w, /art/bloom/bottom-right-1400.webp 1162w"
-       sizes="(orientation: landscape) 56vh, 82vw">
   <main>
     <!-- Sign in: a code by text (invite-only), or the master admin token -->
     <section id="signin" class="panel" aria-labelledby="signin-title" hidden>
@@ -144,7 +137,17 @@
       </div>
       <button id="sign-out" type="button" class="link-btn">Sign out</button>
     </div>
-    <header><p class="caps">Admin</p><h1>Guest list</h1></header>
+    <nav id="sec-nav" class="sec-nav" aria-label="Sections">
+      <a href="#sec-upload">Upload a list</a>
+      <a href="#sec-lists">Guest lists</a>
+      <a href="#sec-preview">Preview</a>
+      <a href="#sec-schedule">Functions</a>
+      <a href="#sec-people">People</a>
+      <a href="#sec-photos">Photos</a>
+    </nav>
+
+    <section class="block" id="sec-upload" aria-labelledby="upload-title">
+      <header><p class="caps">Guests</p><h1 id="upload-title">Upload a guest list</h1></header>
     <form id="f">
       <div><label class="caps" for="list-name">List name</label>
         <input id="list-name" required maxlength="60" autocomplete="off" aria-describedby="list-name-hint" placeholder="Rohan's family">
@@ -164,18 +167,6 @@
       </div>
     </form>
 
-    <!-- The uploaded lists (admin-lists.js): name, created date, who uses it, delete -->
-    <section class="block" aria-labelledby="lists-title">
-      <header><p class="caps">Uploaded</p><h1 id="lists-title">Guest lists</h1></header>
-      <p id="lists-status" class="caps" role="status" style="text-align:center"></p>
-      <ul id="list-list" class="fn-list" aria-label="Guest lists"></ul>
-      <div id="main-wrap" class="pv-fn" hidden>
-        <label class="caps" for="main-list">Main list</label>
-        <select id="main-list" aria-describedby="main-hint"></select>
-        <p id="main-hint" class="hint">Guests search this list when the event has no schedule, and so does any function with seating that has no list chosen.</p>
-      </div>
-    </section>
-
     <div id="out" hidden>
       <pre id="msg"></pre>
       <div id="linkbox" hidden>
@@ -188,8 +179,21 @@
         </div>
       </div>
     </div>
+    </section>
 
-    <section class="block" aria-labelledby="pv-title">
+    <!-- The uploaded lists (admin-lists.js): name, created date, who uses it, delete -->
+    <section class="block" id="sec-lists" aria-labelledby="lists-title">
+      <header><p class="caps">Uploaded</p><h1 id="lists-title">Guest lists</h1></header>
+      <p id="lists-status" class="note" role="status"></p>
+      <ul id="list-list" class="fn-list" aria-label="Guest lists"></ul>
+      <div id="main-wrap" class="pv-fn" hidden>
+        <label class="caps" for="main-list">Main list</label>
+        <select id="main-list" aria-describedby="main-hint"></select>
+        <p id="main-hint" class="hint">Guests search this list when the event has no schedule, and so does any function with seating that has no list chosen.</p>
+      </div>
+    </section>
+
+    <section class="block" id="sec-preview" aria-labelledby="pv-title">
       <header><p class="caps">Preview</p><h1 id="pv-title">What guests see</h1></header>
       <p class="hint">Look someone up the way guests do on the seat page, to check that names, tables,
         seats and parties read well.</p>
@@ -208,7 +212,7 @@
       <div id="pv-card" class="seat-card preview-card" aria-label="Seat card preview" role="region" hidden></div>
     </section>
 
-    <section class="block" aria-labelledby="fn-title">
+    <section class="block" id="sec-schedule" aria-labelledby="fn-title">
       <header><p class="caps">Schedule</p><h1 id="fn-title">Functions</h1></header>
       <p class="hint">Add each function of the wedding. The guest page follows the schedule: seat search during
         functions with seating, photos the rest of the time. Photos are filed in an album for the function they were taken at. You can move them to another album.
@@ -219,7 +223,7 @@
         <select id="fn-tz" aria-describedby="fn-tz-note"></select>
         <p id="fn-tz-note" class="hint"></p>
       </div>
-      <p id="fn-status" class="caps" role="status" style="text-align:center"></p>
+      <p id="fn-status" class="note" role="status"></p>
       <ul id="fn-list" aria-label="Functions"></ul>
       <form id="fn-form" hidden>
         <fieldset style="border:0;padding:0;margin:0;display:grid;gap:1rem">
@@ -244,7 +248,7 @@
       </form>
     </section>
 
-    <section class="block" aria-labelledby="team-title">
+    <section class="block" id="sec-people" aria-labelledby="team-title">
       <header><p class="caps">Who can sign in</p><h1 id="team-title">People</h1></header>
       <p id="team-hint" class="hint">Everyone here signs in with a code sent by text.</p>
       <ul id="team-list" class="team-list" aria-label="People who can manage this event"></ul>
@@ -258,27 +262,26 @@
           </select></div>
         <button type="submit">Add</button>
       </form>
-      <p id="team-status" class="caps" role="status" style="text-align:center"></p>
+      <p id="team-status" class="note" role="status"></p>
     </section>
 
-    <section class="photos-head" aria-labelledby="photos-title">
-      <p class="caps">Event camera</p>
-      <h1 id="photos-title">Photos</h1>
+    <section class="block" id="sec-photos" aria-labelledby="photos-title">
+      <header><p class="caps">Event camera</p><h1 id="photos-title">Photos</h1></header>
       <div class="row">
         <button id="load-photos" type="button" class="ghost">Show photos</button>
         <button id="save-all" type="button" class="ghost">Save all to a folder…</button>
       </div>
       <div class="photo-filter"><label class="caps" for="photo-fn">Show</label>
         <select id="photo-fn"><option value="0">All albums</option></select></div>
-      <p id="photo-status" class="caps" role="status"></p>
+      <p id="photo-status" class="note" role="status"></p>
       <div id="photo-tools" class="photo-tools" hidden>
         <p>Tap a photo to see it. Tap the circle to select.</p>
         <button id="sel-all" type="button" class="link-btn">Select all</button>
       </div>
-    </section>
     <ul id="grid" class="grid" aria-label="Guest photos"></ul>
     <div class="row" style="margin-top:1rem"><button id="more" type="button" class="ghost" hidden>Load more</button></div>
     <p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+    </section>
     </div>
   </main>
 

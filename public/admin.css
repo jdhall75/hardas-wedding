@@ -1,0 +1,114 @@
+/* Admin look. The admin is a tool, not a guest page: plain system font, a grey page, and one white
+   card per feature, so it is easy to see where one ends and the next begins. Everything is scoped to
+   html.admin so the guest pages (which share styles.css and share.css) are untouched. The only place
+   the guest look is kept is the "What guests see" preview card. Loaded after the page's own <style>. */
+
+html.admin {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #111827;
+  background: #eef0f3;
+  /* The shared stylesheets colour everything from these variables: point them at a neutral palette */
+  --cream: #eef0f3; --cream-deep: #e5e7eb; --card: #fff;
+  --forest: #1d4ed8; --forest-ink: #111827; --sage: #6b7280; --line: #d1d5db;
+  --serif: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --script: var(--serif);
+}
+html.admin body { background: #eef0f3; font-size: 1rem; }
+html.admin main { width: min(100%, 56rem); padding: 1rem 1rem 4rem; }
+html.admin main:has(.panel) { padding-top: 1rem; padding-bottom: 4rem; }
+
+/* ---- one card per feature --------------------------------------------------- */
+html.admin section.block, html.admin .panel {
+  background: #fff; border: 1px solid #d1d5db; border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, .06);
+  padding: 1.25rem 1.5rem 1.5rem; margin: 1.25rem 0 0;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  scroll-margin-top: 4.5rem;                 /* a section link lands below the sticky bar */
+}
+html.admin .panel::before { display: none; }
+html.admin section.block > header, html.admin .panel > header {
+  text-align: left; margin: -1.25rem -1.5rem 1.1rem; padding: 1rem 1.5rem .85rem;
+  background: #f3f4f6; border-bottom: 1px solid #d1d5db; border-radius: 10px 10px 0 0;
+}
+html.admin h1 {
+  display: block; margin: 0; font-family: var(--serif); font-weight: 700; font-size: 1.4rem; line-height: 1.25; color: #111827;
+}
+html.admin .caps {
+  font-family: var(--serif); text-transform: uppercase; letter-spacing: .06em; font-size: .75rem; font-weight: 600; color: #6b7280;
+}
+html.admin header p.caps { margin: 0 0 .15rem; }
+html.admin label.caps { display: block; margin: 0 0 .3rem; font-size: .8rem; color: #374151; }
+html.admin .hint { font-size: .95rem; color: #4b5563; margin: .35rem 0 .75rem; }
+html.admin .note { min-height: 1.4em; margin: .25rem 0 .75rem; font-size: .95rem; color: #374151; text-align: left; }
+
+/* ---- the top bar and section links ----------------------------------------- */
+html.admin .who-bar { margin: 0; border-radius: 10px; background: #fff; border: 1px solid #d1d5db; padding: .6rem 1rem; }
+html.admin .sec-nav {
+  position: sticky; top: 0; z-index: 5; display: flex; gap: .4rem; overflow-x: auto; white-space: nowrap;
+  margin: .75rem -1rem 0; padding: .6rem 1rem; background: rgba(238, 240, 243, .96); border-bottom: 1px solid #d1d5db;
+}
+html.admin .sec-nav a {
+  flex: none; padding: .45rem .9rem; border: 1px solid #d1d5db; border-radius: 999px; background: #fff;
+  color: #1f2937; text-decoration: none; font-size: .95rem; min-height: 40px; display: inline-flex; align-items: center;
+}
+html.admin .sec-nav a:hover { border-color: #1d4ed8; color: #1d4ed8; }
+
+/* ---- fields and buttons ----------------------------------------------------- */
+html.admin input, html.admin select {
+  font: inherit; font-size: 1rem; color: #111827; text-align: left;
+  padding: .6rem .75rem; background: #fff; border: 1px solid #9ca3af; border-radius: 6px; box-shadow: none; min-height: 44px;
+}
+html.admin input[type=checkbox], html.admin input[type=radio] { min-height: 0; }
+html.admin input::placeholder { color: #9ca3af; font-style: normal; }
+html.admin input:focus, html.admin select:focus { outline: 3px solid rgba(29, 78, 216, .35); outline-offset: 1px; border-color: #1d4ed8; box-shadow: none; }
+html.admin main button {
+  font: inherit; font-size: 1rem; font-weight: 600; border-radius: 6px; padding: .65rem 1rem; min-height: 44px;
+  background: #1d4ed8; border: 1px solid #1d4ed8; color: #fff;
+}
+html.admin main button:hover:not(:disabled) { background: #1e40af; border-color: #1e40af; }
+html.admin main button.ghost { background: #fff; color: #1f2937; border-color: #9ca3af; }
+html.admin main button.ghost:hover:not(:disabled) { background: #f3f4f6; border-color: #6b7280; }
+html.admin main button.armed { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+html.admin main button.link-btn { background: none; border: 0; color: #1d4ed8; font-weight: 400; padding: 0 .4rem; }
+html.admin a { color: #1d4ed8; }
+html.admin :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+html.admin .check { font-size: 1rem; }
+html.admin .check input[type=checkbox], html.admin .switch-row input { accent-color: #1d4ed8; }
+
+/* ---- items inside a card ----------------------------------------------------- */
+html.admin .fn, html.admin .team-list li, html.admin #fn-form, html.admin .team-form {
+  background: #f9fafb; border: 1px solid #d1d5db; border-radius: 8px;
+}
+html.admin .fn { padding: 1rem 1.1rem; }
+html.admin .fn h2 { font-family: var(--serif); font-size: 1.1rem; font-weight: 700; color: #111827; }
+html.admin .fn p, html.admin .team-list .role { font-size: .95rem; color: #4b5563; }
+html.admin #fn-form legend { font-family: var(--serif); font-size: 1.05rem; font-weight: 700; padding: 0 .3rem; }
+html.admin #out { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; }
+html.admin .ok { color: #166534; } html.admin .err { color: #b91c1c; }
+html.admin #out pre { font-family: inherit; }
+html.admin form { gap: 1rem; }
+html.admin #f > .row { margin-top: .25rem; }
+
+/* ---- the sign-in card ------------------------------------------------------- */
+html.admin #signin { max-width: 28rem; margin: 2rem auto 0; }
+html.admin .signin-msg.err { color: #b91c1c; }
+html.admin .token-login summary { color: #1d4ed8; }
+
+/* ---- photos ----------------------------------------------------------------- */
+html.admin .tile { background: #e5e7eb; }
+html.admin .photo-tools p { color: #4b5563; }
+
+/* ---- "What guests see" keeps the guests' look: that is the point of the preview --------- */
+html.admin #pv-card, html.admin #pv-list, html.admin .combo [role="listbox"] {
+  --serif: "Cormorant Garamond", "Cormorant", Garamond, Georgia, serif;
+  --script: "Pinyon Script", "Snell Roundhand", "Edwardian Script ITC", cursive;
+  --forest: #2f4a34; --forest-ink: #1f3324; --sage: #7d9474; --line: #d8cfbb; --card: #fbf8f1;
+  font-family: var(--serif);
+}
+html.admin #pv-card { background: #f6f1e7; border: 1px solid #d8cfbb; border-radius: 8px; padding: 1.25rem; }
+html.admin #pv-card h1, html.admin #pv-card .caps { font-family: var(--serif); }
+
+/* the console wrapper is only a container: the cards inside it are the boxes */
+html.admin #console.panel { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; border-radius: 0; }
