@@ -122,12 +122,12 @@ main.share header .caps { font-size: 1rem; }
 .v-nav.prev { left: .5rem; } .v-nav.next { right: .5rem; }
 .v-bottom { flex-direction: column; align-items: stretch; padding-bottom: calc(env(safe-area-inset-bottom) + .75rem); }
 .v-status { margin: 0; text-align: center; font-size: 1.05rem; min-height: 1.3em; }
-.v-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: .6rem; }
+.v-actions { display: grid; gap: .6rem; }   /* columns are set by gallery.js: one per visible button, equal width */
 .v-action {
   font: inherit; font-size: 1.15rem; min-height: 52px; border-radius: 2px; cursor: pointer;
   background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, .8);
 }
-.v-action.select { background: var(--cream); color: var(--forest-ink); border-color: var(--cream); font-weight: 600; }
+.v-action.primary, .v-action.select { background: var(--cream); color: var(--forest-ink); border-color: var(--cream); font-weight: 600; }
 .v-action.select[aria-pressed="true"] { background: var(--forest); color: #fff; border-color: #fff; }
 .v-action.armed { background: #b3261e; border-color: #b3261e; }
 .viewer :focus-visible { outline: 3px solid #ffd54a; outline-offset: 3px; }

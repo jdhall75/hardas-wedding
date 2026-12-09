@@ -24,11 +24,16 @@ const STATUS = {
 /** Keys: "g<id>" event-camera photo, "l<n>" library photo picked this visit. */
 const g = Gallery.create({
   sr: $("sr"),
-  tileStatus: (it) => ({ text: STATUS[it.status] || "", state: it.status }),
+  // A sent photo says when ("Sent 3:45 PM"); the record is kept on this phone with the photo.
+  tileStatus: (it) => ({ text: it.status === "sent" && it.sentAt ? `Sent ${timeLabel(it.sentAt)}` : STATUS[it.status] || "", state: it.status }),
   canSelect: (it) => it.status !== "unreadable",
   isDone: (it) => it.status === "sent" || it.status === "sent-before",
-  viewerStatus: (it) => STATUS[it.status] || "",
-  selectLabel: (it, on) => (on ? "Selected ✓" : it.status === "ready" ? "Select to send" : "Select"),
+  // In the preview there is no "select": the guest sends or deletes this photo right there.
+  viewerSelect: false,
+  viewerStatus: (it) =>
+    it.status === "sent" && it.sentAt ? `Sent to Deanna & Rohan at ${timeLabel(it.sentAt)}`
+    : it.status === "ready" && $("just-couple").checked ? "Will go only to Deanna & Rohan, not the guest gallery"
+    : STATUS[it.status] || "",
   async loadFull(it) {
     if (it.kind === "gallery") return (await Photos.galleryGet(it.id))?.blob;
     return it.status !== "unreadable" ? it.file : null;
@@ -39,7 +44,9 @@ const g = Gallery.create({
     aria: (it) => (it.kind === "library" ? "Remove this photo from the list" : "Delete this photo from your phone"),
     confirm: (it) => it.kind === "gallery" && {
       text: "Tap again to delete", aria: "Tap again to delete this photo from your phone",
-      prompt: "Tap again to delete this photo from your phone.",
+      prompt: it.status === "sent"
+        ? "Tap again to delete this photo from your phone. The copy you sent stays with Deanna and Rohan."
+        : "Tap again to delete this photo from your phone.",
     },
     async run(it, key) {
       if (it.kind === "library") dropLibrary(key);
@@ -47,6 +54,12 @@ const g = Gallery.create({
       g.announce(it.kind === "library" ? "Removed from the list." : "Photo deleted.");
       updateBar();
     },
+  }, {
+    // Send this photo now: one tap, no selecting. Hidden once it is sent, queued or can't be sent.
+    id: "v-send", cls: "primary", text: "Send",
+    aria: "Send this photo to Deanna and Rohan",
+    hidden: (it) => it.status !== "ready",
+    run: async (it, key) => { await sendKeys([key]); },
   }],
   onSelect: () => updateBar(),
   onViewerClose: () => {
@@ -74,7 +87,7 @@ async function loadGallery() {
     const prev = items.get(key);
     const status = r.sentAt ? "sent" : queued.has(r.id) ? (prev?.status === "sending" ? "sending" : "queued") : "ready";
     g.add(key, {
-      kind: "gallery", id: r.id, takenAt: r.takenAt, thumbUrl: thumbUrls.get(key), status,
+      kind: "gallery", id: r.id, takenAt: r.takenAt, sentAt: r.sentAt || null, thumbUrl: thumbUrls.get(key), status,
       label: `Event camera photo ${rows.length - i}, taken at ${timeLabel(r.takenAt)}`,
     });
     if (r.sentAt) selected.delete(key);
@@ -183,12 +196,17 @@ function updateBar() {
   labelDelete();
 }
 
-sendBtn.addEventListener("click", async () => {
-  const { sendable } = counts();
-  if (!sendable.length) return;
-  sendBtn.disabled = true;
+/**
+ * Queue photos for sending (the viewer's Send button and the action bar's Send both come here).
+ * Camera photos go as stored; phone-library photos are converted to JPEG first (which also drops
+ * location data). Only photos that are "ready" are sent. Uploads then run in the background, one
+ * at a time, and each photo's "Sent <time>" is recorded on this phone when its upload succeeds.
+ */
+async function sendKeys(keys) {
+  const todo = keys.map((k) => [k, items.get(k)]).filter(([, it]) => it && it.status === "ready");
+  if (!todo.length) return;
   const galleryIds = [], library = [];
-  for (const [key, it] of sendable) {
+  for (const [key, it] of todo) {
     selected.delete(key);
     if (it.kind === "gallery") { galleryIds.push(it.id); it.status = "queued"; g.paint(key); continue; }
     it.status = "preparing"; g.paint(key);
@@ -202,6 +220,13 @@ sendBtn.addEventListener("click", async () => {
   announce(`Sending ${plural(galleryIds.length + library.length, "photo")} to Deanna and Rohan.`);
   await Photos.send({ galleryIds, library, justCouple: $("just-couple").checked, album: Number($("album").value) || 0 });
   updateBar();
+}
+
+sendBtn.addEventListener("click", async () => {
+  const { sendable } = counts();
+  if (!sendable.length) return;
+  sendBtn.disabled = true;
+  await sendKeys(sendable.map(([key]) => key));
 });
 
 // Delete: event-camera photos are removed from this phone; picked phone photos just leave the list.

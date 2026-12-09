@@ -2,7 +2,7 @@
 // The gallery owns the tiles, selection, viewer and two-tap buttons. Each page supplies
 // its data and what its buttons do. Styles live in share.css.
 //
-//   const g = Gallery.create({ sr, tileStatus, selectable, canSelect, isDone, loadThumb, loadFull,
+//   const g = Gallery.create({ sr, tileStatus, selectable, viewerSelect, canSelect, isDone, loadThumb, loadFull,
 //                              viewerStatus, selectLabel, actions, onSelect, onViewerClose });
 //   g.add(key, item)  g.render(listEl, keys)  g.paint(key)  g.remove(key)  g.open(key)
 //
@@ -78,13 +78,14 @@ const Gallery = (() => {
     const {
       tileStatus = () => null,           // it -> {text, state} | string | null  (pill on the tile)
       selectable = true,                 // false: view-only (no tick boxes, no Select button)
+      viewerSelect = selectable,         // false: tick boxes on the tiles, but no Select button in the viewer (it has its own buttons)
       canSelect = () => true,            // it -> bool
       isDone = () => false,              // it -> bool  (dimmed tile)
       loadThumb = null,                  // async it -> url   (lazy, when the tile scrolls into view)
       loadFull = null,                   // async it -> Blob | url  (viewer full size)
       viewerStatus = () => "",           // it -> text under the photo
       selectLabel = (it, on) => (on ? "Selected ✓" : "Select"),
-      actions = [],                      // viewer buttons, see below
+      actions = [],                      // viewer buttons: {id, text, aria, cls?, hidden?, confirm?, run, advance?}
       onSelect = () => {},               // selection changed
       onViewerClose = () => {},
     } = opts;
@@ -191,12 +192,14 @@ const Gallery = (() => {
     const $v = (id) => document.getElementById(id);
     let vKey = null, vUrl = null;
 
-    // Page actions, then the built-in Select button (wider, on the right).
+    // Page actions, then (if wanted) the built-in Select button. Buttons share the row equally;
+    // a hidden one leaves no gap.
     const row = viewer.querySelector(".v-actions");
-    row.style.gridTemplateColumns = [...actions.map(() => "1fr"), ...(selectable ? ["1.4fr"] : [])].join(" ");
+    row.style.gridAutoFlow = "column";
+    row.style.gridAutoColumns = "1fr";
     const actionBtns = actions.map((a) => {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "v-action"; b.id = a.id;
+      b.type = "button"; b.className = `v-action ${a.cls || ""}`.trim(); b.id = a.id;
       row.append(b);
       const reset = () => { const it = items.get(vKey); if (it) labelAction(a, b, it); };
       const tap = twoTap(b, {
@@ -217,7 +220,7 @@ const Gallery = (() => {
     });
     const selBtn = document.createElement("button");
     selBtn.type = "button"; selBtn.className = "v-action select"; selBtn.id = "v-select";
-    row.append(selBtn);
+    if (viewerSelect) row.append(selBtn);
 
     function labelAction(a, b, it) {
       b.textContent = typeof a.text === "function" ? a.text(it) : a.text;
@@ -230,7 +233,7 @@ const Gallery = (() => {
       const it = items.get(vKey);
       if (!it) return;
       const on = selected.has(vKey);
-      selBtn.hidden = !selectable || !canSelect(it);
+      selBtn.hidden = !viewerSelect || !canSelect(it);
       selBtn.setAttribute("aria-pressed", String(on));
       selBtn.textContent = selectLabel(it, on);
       $v("v-status").textContent = viewerStatus(it) || "";

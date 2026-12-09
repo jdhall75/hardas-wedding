@@ -396,8 +396,8 @@ async function refreshBadge() {
   badge.hidden = n === 0;
   badge.textContent = String(n);
   $("thumb").setAttribute("aria-label", n
-    ? `Your photos: ${n} not sent yet. View, delete, or choose which to send.`
-    : "Your photos. View, delete, or choose which to send.");
+    ? `Your photos: ${n} not sent yet. Open to send or delete.`
+    : "Your photos. Open to send or delete.");
 }
 Photos.on("change", refreshBadge);
 
@@ -550,7 +550,7 @@ for (const a of document.querySelectorAll(".app-nav [data-link]")) a.href = Phot
 function firstSaveHint() {
   if (safeGet("camera.savedHint")) return;
   safeSet("camera.savedHint", "1");
-  toast("Saved on your phone. Tap the photo to choose which ones to send.", 4500);
+  toast("Saved on your phone. Tap the photo to send it or delete it.", 4500);
 }
 
 // Pause the camera in the background (battery; iOS also requires a restart)
