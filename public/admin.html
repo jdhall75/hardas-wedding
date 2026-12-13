@@ -198,7 +198,9 @@
       <div class="ed-controls">
         <div><label class="caps" for="ed-list">Guest list</label><select id="ed-list"></select></div>
         <div><label class="caps" for="ed-find">Find a guest</label><input id="ed-find" type="search" autocomplete="off" placeholder="Start typing a name"></div>
+        <div><button id="ed-export" type="button" class="secondary">Export CSV</button></div>
       </div>
+      <p class="hint" id="ed-export-hint">Downloads the saved list (Guest, Table, Seat, Party), including your edits once you have pressed Save changes.</p>
       <p id="ed-status" class="note" role="status"></p>
       <div class="table-wrap ed-wrap">
         <table id="ed-table" class="data editable" aria-label="Guests in the chosen list" aria-describedby="ed-hint">

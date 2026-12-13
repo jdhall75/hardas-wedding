@@ -198,6 +198,10 @@ a guest for removal (**Undo** takes it back). **Save changes**, in the table hea
 delete together, or none of them if one is refused (an empty name or table, or two guests with the same
 name). **Discard** drops the unsaved edits. A box above the table finds a guest by any text in the row.
 
+**Export CSV** (next to the list picker) downloads the saved list as `<list name>.csv` with the columns
+Guest, Table, Seat, Party, the same layout the upload form reads, so an exported file can be uploaded again.
+Unsaved edits are not in the file; press **Save changes** first. The API is `GET /api/admin/export?e=&list=`.
+
 ### Photo albums
 
 Each function is a photo album. A function can also have an optional **end** time; left

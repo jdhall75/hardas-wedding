@@ -724,3 +724,23 @@ test("edit a list's guests: changes and deletes apply together; names stay uniqu
     { id: asha.id, name: "Vik Rao", table: "Lotus", seat: "4", party: "" },
     { id: vik.id, name: "Asha Rao-Patel", table: "1", seat: "2", party: "" }] })).status, 200);
 });
+
+test("export a list as CSV: edited values, quoting, auth, round trip through upload", async () => {
+  const E = "export-guests";
+  const up = await (await load('name,table,seat,party\nAsha Rao,1,1,"Rao, family"\n"Das, Mira",2,,\n', E, "Export me")).json();
+  const list = up.lists[0].id;
+  const [asha] = (await (await req(`/api/admin/guests?e=${E}&list=${list}`, { headers: AUTH })).json()).guests;
+  await jsonReq(`/api/admin/guests?e=${E}&list=${list}`, "PUT", { changes: [{ id: asha.id, name: "Asha Rao", table: "Lotus", seat: "1", party: "Rao, family" }] }, AUTH);
+  const url = `/api/admin/export?e=${E}&list=${list}`;
+  assert.equal((await req(url, { headers: { authorization: "Bearer nope" } })).status, 401);
+  assert.equal((await req(`/api/admin/export?e=${E}&list=999999`, { headers: AUTH })).status, 404);
+  const res = await req(url, { headers: AUTH });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/csv/);
+  assert.match(res.headers.get("content-disposition"), /attachment.*Export%20me\.csv/);
+  const text = (await res.text()).replace(/^﻿/, "");
+  assert.equal(text, 'Guest,Table,Seat,Party\r\nAsha Rao,Lotus,1,"Rao, family"\r\n"Das, Mira",2,,\r\n');
+  // the export can be uploaded again as it is
+  const again = await load(text, E, "Round trip");
+  assert.equal(again.status, 200);
+});

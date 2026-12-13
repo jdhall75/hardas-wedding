@@ -146,6 +146,20 @@ const GuestEditor = (() => {
     load();
   });
 
+  $("ed-export").addEventListener("click", async () => {
+    if (!listId) return;
+    const res = await fetch(`/api/admin/export?${new URLSearchParams({ e: Admin.event, list: listId })}`, { headers: auth() });
+    if (res.status === 401) return Signin.expired();
+    if (!res.ok) { status.textContent = "The export didn't work. Try again."; return; }
+    const name = listSel.selectedOptions[0]?.textContent.trim() || "guest-list";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = `${name.replace(/[^\p{L}\p{N} ._-]/gu, "") || "guest-list"}.csv`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    status.textContent = dirty() ? "Exported the saved list. Your unsaved changes are not in it yet." : "Exported.";
+  });
+
   discardBtn.addEventListener("click", () => {
     for (const r of rows) { r.cur = { ...r.orig }; r.deleted = false; }
     render();

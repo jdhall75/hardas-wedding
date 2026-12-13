@@ -32,6 +32,7 @@
  *   DELETE /api/admin/list?e=&id=           -> delete a list and its guests
  *   PUT  /api/admin/main-list?e=            -> {id}: the list used when there is no schedule, or a seated function has none chosen
  *   GET  /api/admin/guests?e=&list=         -> every guest of one list: [{id, name, table, seat, party}]
+ *   GET  /api/admin/export?e=&list=         -> the list as a CSV download (Guest,Table,Seat,Party), same columns as an upload
  *   PUT  /api/admin/guests?e=&list=         -> {changes: [{id, name, table, seat, party}], deletes: [id]}, all or nothing
  *   GET  /api/admin/stats?e=&f=             -> counts of the list function f uses (0 = the main list) + current guest_url
  *   POST /api/admin/rotate-token?e=         -> new guest token (old QR codes stop working)
@@ -297,6 +298,21 @@ async function guestRows(db, event, list) {
     "SELECT id, display_name, table_name, seat, party FROM guests WHERE event = ?1 AND list_id = ?2 ORDER BY display_name, id LIMIT ?3",
   ).bind(event, list, MAX_EDIT_ROWS).all();
   return results.map((r) => ({ id: r.id, name: r.display_name, table: r.table_name, seat: r.seat ?? "", party: r.party ?? "" }));
+}
+
+const csvCell = (v) => (/[",\r\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+
+/** The saved guests of one list as a CSV a spreadsheet opens (and the upload form accepts again). */
+async function exportList(db, event, list) {
+  const info = await db.prepare("SELECT name FROM guest_lists WHERE event = ?1 AND id = ?2").bind(event, list).first();
+  const guests = await guestRows(db, event, list);
+  const csv = ["Guest,Table,Seat,Party", ...guests.map((g) => [g.name, g.table, g.seat, g.party].map(csvCell).join(","))].join("\r\n") + "\r\n";
+  const file = `${info.name.replace(/[^\p{L}\p{N} ._-]/gu, "").trim() || "guest-list"}.csv`;
+  return new Response("\ufeff" + csv, { headers: {
+    "content-type": "text/csv; charset=utf-8",
+    "content-disposition": `attachment; filename="guest-list.csv"; filename*=UTF-8''${encodeURIComponent(file)}`,
+    "cache-control": "no-store",
+  } });
 }
 
 const oneLine = (v, max) => String(v ?? "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
@@ -770,12 +786,14 @@ export default {
             return id ? deleteList(db, event, id) : json({ error: "missing id" }, 400);
           }
           case "PUT /api/admin/main-list": return setMainList(request, db, event);
+          case "GET /api/admin/export":
           case "GET /api/admin/guests":
           case "PUT /api/admin/guests": {
             const list = intParam(url.searchParams.get("list"));
             if (!list || !(await db.prepare("SELECT 1 FROM guest_lists WHERE event = ?1 AND id = ?2").bind(event, list).first())) {
               return json({ error: "list not found" }, 404);
             }
+            if (url.pathname === "/api/admin/export") return exportList(db, event, list);
             return method === "GET" ? json({ guests: await guestRows(db, event, list) }) : saveGuests(request, db, event, list);
           }
           case "GET /api/admin/stats": return json(await stats(db, event, fn, url.origin));
