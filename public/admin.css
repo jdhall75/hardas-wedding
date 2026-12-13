@@ -139,3 +139,8 @@ html.admin table.editable td.editing input { width: 100%; min-height: 36px; padd
 html.admin table.editable td.changed { background: #dcfce7; box-shadow: inset 3px 0 0 #16a34a; }   /* light green: edited, not yet saved */
 html.admin table.editable tr.deleting td { background: #fee2e2; color: #7f1d1d; text-decoration: line-through; cursor: default; }
 html.admin table.editable tr.deleting td:last-child { text-decoration: none; }
+
+/* sortable column headers in the guest editor */
+html.admin table.editable th button.sort { all: unset; cursor: pointer; font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit; padding: .2rem 0; }
+html.admin table.editable th button.sort:hover { color: #111827; text-decoration: underline; }
+html.admin table.editable th button.sort:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }

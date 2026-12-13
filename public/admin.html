@@ -205,7 +205,9 @@
       <div class="table-wrap ed-wrap">
         <table id="ed-table" class="data editable" aria-label="Guests in the chosen list" aria-describedby="ed-hint">
           <thead><tr>
-            <th scope="col">Guest</th><th scope="col">Table</th><th scope="col">Seat</th><th scope="col">Party</th>
+            <th scope="col" aria-sort="ascending"><button type="button" class="sort" data-sort="name">Guest<span aria-hidden="true"></span></button></th>
+            <th scope="col" aria-sort="none"><button type="button" class="sort" data-sort="table">Table<span aria-hidden="true"></span></button></th>
+            <th scope="col">Seat</th><th scope="col">Party</th>
             <th scope="col" class="ed-save"><button id="ed-save" type="button" disabled>Save changes</button>
               <button id="ed-discard" type="button" class="link-btn" hidden>Discard</button></th>
           </tr></thead>

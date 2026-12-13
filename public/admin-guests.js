@@ -100,10 +100,33 @@ const GuestEditor = (() => {
       markDeleted(r, r.deleted);
       return tr;
     }));
+    sortRows();
     applyFilter();
     refreshButtons();
   }
   document.addEventListener("pointerdown", (e) => { lastPointer = e.pointerType || "mouse"; }, true);
+
+  // Sorting: click Guest or Table in the header (again to reverse). Numbers sort as numbers (2 before 10).
+  // Rows keep their edits; an edit never moves a row until you sort again.
+  let sort = { f: "name", dir: 1 };
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  function sortRows() {
+    const { f, dir } = sort;
+    rows.sort((a, b) => dir * collator.compare(a.cur[f], b.cur[f]) || collator.compare(a.cur.name, b.cur.name) || a.id - b.id);
+    body.append(...rows.map((r) => r.tr));
+    for (const b of document.querySelectorAll("#ed-table button.sort")) {
+      const on = b.dataset.sort === f;
+      b.closest("th").setAttribute("aria-sort", on ? (dir > 0 ? "ascending" : "descending") : "none");
+      b.lastElementChild.textContent = on ? (dir > 0 ? " ▲" : " ▼") : "";
+    }
+  }
+  for (const b of document.querySelectorAll("#ed-table button.sort")) {
+    b.addEventListener("click", () => {
+      sort = { f: b.dataset.sort, dir: sort.f === b.dataset.sort ? -sort.dir : 1 };
+      sortRows();
+      status.textContent = `Sorted by ${LABEL[sort.f].toLowerCase()}, ${sort.dir > 0 ? "A to Z" : "Z to A"}.`;
+    });
+  }
 
   function applyFilter() {
     const q = find.value.trim().toLowerCase();
